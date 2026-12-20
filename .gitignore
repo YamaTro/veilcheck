@@ -24,15 +24,3 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
-
-# Internal contest management files (never commit)
-PROGRESS.md
-CODEX_BRIEF.md
-STATE.yaml
-TODO.md
-SUBMISSION_CHECKLIST.md
-VIDEO_TEMPLATE.md
-KICKOFF.md
-RULES.md
-neon/
-logs/
