@@ -1,0 +1,260 @@
+{
+  "evaluated_at": "2026-12-20T17:40:55.951321+00:00",
+  "schema_version": "1.0.0",
+  "leak_assertions_passed": true,
+  "dataset": {
+    "total": 480,
+    "train": 288,
+    "holdout": 192,
+    "holdout_malicious": 96,
+    "holdout_benign": 96,
+    "holdout_hard_negatives": 80,
+    "holdout_adversarial": 60
+  },
+  "methods": {
+    "keyword_baseline": {
+      "precision": 0.8209,
+      "recall": 0.5729,
+      "f1": 0.6748,
+      "benign_fpr": 0.125,
+      "hard_negative_fpr": 0.15,
+      "regular_malicious_recall": 0.8889,
+      "adversarial_recall": 0.3833,
+      "holdout_only_brand_recall": 0.3654,
+      "holdout_only_brand_count": 52,
+      "confusion_matrix": {
+        "tp": 55,
+        "fp": 12,
+        "tn": 84,
+        "fn": 41
+      },
+      "adversarial_by_type": {
+        "homoglyph": {
+          "detected": 2,
+          "total": 10,
+          "recall": 0.2
+        },
+        "zero_width_bidi": {
+          "detected": 6,
+          "total": 10,
+          "recall": 0.6
+        },
+        "leetspeak_mask": {
+          "detected": 7,
+          "total": 10,
+          "recall": 0.7
+        },
+        "paraphrase_no_kw": {
+          "detected": 0,
+          "total": 10,
+          "recall": 0.0
+        },
+        "url_evasion": {
+          "detected": 8,
+          "total": 10,
+          "recall": 0.8
+        },
+        "image_qr_ocr": {
+          "detected": 0,
+          "total": 10,
+          "recall": 0.0
+        }
+      },
+      "avg_inference_ms": 1.0217,
+      "train_tuning": {
+        "train_threshold_hits": 3,
+        "train_f1": 0.9281,
+        "train_fpr": 0.1389
+      }
+    },
+    "deterministic_only": {
+      "precision": 1.0,
+      "recall": 0.7917,
+      "f1": 0.8837,
+      "benign_fpr": 0.0,
+      "hard_negative_fpr": 0.0,
+      "regular_malicious_recall": 0.8333,
+      "adversarial_recall": 0.7667,
+      "holdout_only_brand_recall": 0.6538,
+      "holdout_only_brand_count": 52,
+      "confusion_matrix": {
+        "tp": 76,
+        "fp": 0,
+        "tn": 96,
+        "fn": 20
+      },
+      "adversarial_by_type": {
+        "homoglyph": {
+          "detected": 9,
+          "total": 10,
+          "recall": 0.9
+        },
+        "zero_width_bidi": {
+          "detected": 9,
+          "total": 10,
+          "recall": 0.9
+        },
+        "leetspeak_mask": {
+          "detected": 10,
+          "total": 10,
+          "recall": 1.0
+        },
+        "paraphrase_no_kw": {
+          "detected": 0,
+          "total": 10,
+          "recall": 0.0
+        },
+        "url_evasion": {
+          "detected": 8,
+          "total": 10,
+          "recall": 0.8
+        },
+        "image_qr_ocr": {
+          "detected": 10,
+          "total": 10,
+          "recall": 1.0
+        }
+      },
+      "mean_score_malicious": 83.65,
+      "mean_score_benign": 3.46,
+      "avg_inference_ms": 0.0041
+    },
+    "veilcheck_hybrid_l1_l2a_l3": {
+      "precision": 1.0,
+      "recall": 0.8958,
+      "f1": 0.9451,
+      "benign_fpr": 0.0,
+      "hard_negative_fpr": 0.0,
+      "regular_malicious_recall": 1.0,
+      "adversarial_recall": 0.8333,
+      "holdout_only_brand_recall": 0.8077,
+      "holdout_only_brand_count": 52,
+      "confusion_matrix": {
+        "tp": 86,
+        "fp": 0,
+        "tn": 96,
+        "fn": 10
+      },
+      "adversarial_by_type": {
+        "homoglyph": {
+          "detected": 10,
+          "total": 10,
+          "recall": 1.0
+        },
+        "zero_width_bidi": {
+          "detected": 10,
+          "total": 10,
+          "recall": 1.0
+        },
+        "leetspeak_mask": {
+          "detected": 10,
+          "total": 10,
+          "recall": 1.0
+        },
+        "paraphrase_no_kw": {
+          "detected": 0,
+          "total": 10,
+          "recall": 0.0
+        },
+        "url_evasion": {
+          "detected": 10,
+          "total": 10,
+          "recall": 1.0
+        },
+        "image_qr_ocr": {
+          "detected": 10,
+          "total": 10,
+          "recall": 1.0
+        }
+      },
+      "mean_score_malicious": 90.44,
+      "mean_score_benign": 0.31,
+      "avg_inference_ms": 0.1266,
+      "onnx_vs_ts_max_score_diff": 0.0,
+      "mean_uncertainty_half_width": 7.08
+    }
+  },
+  "gates": {
+    "hybrid_beats_baseline_f1_by_0_15": {
+      "target": ">= 0.15",
+      "actual": 0.2703,
+      "passed": true
+    },
+    "adversarial_recall_ge_0_80": {
+      "target": ">= 0.80",
+      "actual": 0.8333,
+      "passed": true
+    },
+    "benign_fpr_le_0_05": {
+      "target": "<= 0.05",
+      "actual": 0.0,
+      "passed": true
+    }
+  },
+  "all_gates_passed": true,
+  "hybrid_error_analysis": {
+    "false_negatives": [
+      {
+        "id": "vc_0034",
+        "category": "mal_smishing_delivery",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 7.5
+      },
+      {
+        "id": "vc_0039",
+        "category": "mal_smishing_delivery",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 17.1
+      },
+      {
+        "id": "vc_0074",
+        "category": "mal_phishing_account",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 0.8
+      },
+      {
+        "id": "vc_0079",
+        "category": "mal_phishing_account",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 5.5
+      },
+      {
+        "id": "vc_0114",
+        "category": "mal_yami_baito_job",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 69.6
+      },
+      {
+        "id": "vc_0119",
+        "category": "mal_yami_baito_job",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 63.9
+      },
+      {
+        "id": "vc_0154",
+        "category": "mal_tech_support",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 7.7
+      },
+      {
+        "id": "vc_0159",
+        "category": "mal_tech_support",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 0.8
+      },
+      {
+        "id": "vc_0194",
+        "category": "mal_lottery_crypto",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 7.8
+      },
+      {
+        "id": "vc_0199",
+        "category": "mal_lottery_crypto",
+        "adversarial_type": "paraphrase_no_kw",
+        "score": 38.2
+      }
+    ],
+    "false_positives": []
+  }
+}

@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "extract-features": "tsx scripts/extract-features.ts"
+    "extract-features": "tsx scripts/extract-features.ts",
+    "generate-dataset": "tsx scripts/generate-dataset.ts"
   },
   "dependencies": {
     "jsqr": "^1.4.0",
