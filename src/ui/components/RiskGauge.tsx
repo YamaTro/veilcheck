@@ -46,7 +46,7 @@ export function RiskGauge({
 }: RiskGaugeProps) {
   const cx = 130;
   const cy = 118;
-  const radius = 92;
+  const radius = 88;
 
   const scoreAngle = scoreToAngle(scoring.score);
   const lowerAngle = scoreToAngle(scoring.uncertainty.lowerBound);
@@ -59,6 +59,8 @@ export function RiskGauge({
   const cautionInner = polarToCartesian(cx, cy, radius - 10, cautionAngle);
   const highOuter = polarToCartesian(cx, cy, radius + 10, highAngle);
   const highInner = polarToCartesian(cx, cy, radius - 10, highAngle);
+  const cautionLabelPos = polarToCartesian(cx, cy, radius + 21, cautionAngle);
+  const highLabelPos = polarToCartesian(cx, cy, radius + 21, highAngle);
 
   const toneColor =
     scoring.riskLevel === 'high'
@@ -98,7 +100,7 @@ export function RiskGauge({
       <div className="vc-gauge-layout">
         <div className="vc-gauge-figure">
           <svg
-            viewBox="0 0 260 170"
+            viewBox="0 0 260 188"
             className="vc-gauge-svg"
             role="img"
             aria-label={`Risk score ${scoring.score.toFixed(1)} out of 100, plus or minus ${scoring.uncertainty.halfWidth.toFixed(1)}, ${verdictLabel}`}
@@ -179,24 +181,36 @@ export function RiskGauge({
               strokeWidth="3.5"
             />
 
-            {/* Scale labels */}
-            <text x="34" y="156" className="vc-gauge-scale">
+            {/* Scale labels positioned outside the arc & bead clearance zone */}
+            <text x="36" y="174" textAnchor="middle" className="vc-gauge-scale">
               0
             </text>
-            <text x="84" y="34" className="vc-gauge-scale">
+            <text
+              x={cautionLabelPos.x.toFixed(1)}
+              y={cautionLabelPos.y.toFixed(1)}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              className="vc-gauge-scale"
+            >
               40
             </text>
-            <text x="166" y="34" className="vc-gauge-scale">
+            <text
+              x={highLabelPos.x.toFixed(1)}
+              y={highLabelPos.y.toFixed(1)}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              className="vc-gauge-scale"
+            >
               70
             </text>
-            <text x="218" y="156" className="vc-gauge-scale">
+            <text x="224" y="174" textAnchor="middle" className="vc-gauge-scale">
               100
             </text>
 
             {/* Primary score readout */}
             <text
               x={cx}
-              y={cy - 4}
+              y={cy - 10}
               textAnchor="middle"
               className="vc-gauge-score"
               fill={toneColor}
@@ -205,7 +219,7 @@ export function RiskGauge({
             </text>
             <text
               x={cx}
-              y={cy + 18}
+              y={cy + 13}
               textAnchor="middle"
               className="vc-gauge-unc"
             >
@@ -213,7 +227,7 @@ export function RiskGauge({
             </text>
             <text
               x={cx}
-              y={cy + 36}
+              y={cy + 32}
               textAnchor="middle"
               className="vc-gauge-range"
             >
@@ -229,15 +243,18 @@ export function RiskGauge({
             <div className="vc-preset-expectation">
               <span className="vc-expect-label">Preset #{activePreset.number} expected:</span>{' '}
               <strong>
-                {activePreset.expectedRisk === 'high' ? 'High Risk' : 'Low Risk'} (
-                {activePreset.expectedBand[0]}–{activePreset.expectedBand[1]})
+                {activePreset.expectedRisk === 'high'
+                  ? `High Risk (≥${scoring.thresholds.high})`
+                  : activePreset.expectedRisk === 'caution'
+                    ? `Caution (${scoring.thresholds.caution}–${scoring.thresholds.high - 1})`
+                    : `Low Risk (<${scoring.thresholds.caution})`}
               </strong>
               <span
                 className={`vc-match-chip ${scoring.riskLevel === activePreset.expectedRisk ? 'pass' : 'warn'}`}
               >
                 {scoring.riskLevel === activePreset.expectedRisk
-                  ? 'Band Matched'
-                  : 'Band Diverged'}
+                  ? 'Risk Level Matched'
+                  : 'Risk Level Diverged'}
               </span>
             </div>
           )}

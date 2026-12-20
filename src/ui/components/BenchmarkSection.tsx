@@ -11,6 +11,13 @@ function fmtF1(v: number): string {
   return v.toFixed(3);
 }
 
+function fmtMs(ms: number): string {
+  if (ms > 0 && ms < 0.01) {
+    return `${ms.toFixed(3)} ms`;
+  }
+  return `${ms.toFixed(2)} ms`;
+}
+
 export function BenchmarkSection() {
   const { dataset, methods, gates } = BENCHMARK_METRICS;
   const baseline = methods.keyword_baseline;
@@ -147,7 +154,7 @@ export function BenchmarkSection() {
                     {fmtPct(row.metrics.benign_fpr)}
                   </span>
                 </td>
-                <td className="num">{row.metrics.avg_inference_ms.toFixed(2)} ms</td>
+                <td className="num">{fmtMs(row.metrics.avg_inference_ms)}</td>
               </tr>
             ))}
           </tbody>
