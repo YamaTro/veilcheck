@@ -16,7 +16,7 @@ VeilCheck inspects suspicious SMS messages, social media DMs (including bilingua
 
 ## 1. Architecture (4-Layer Zero-Trust Client-Side Pipeline)
 
-VeilCheck ships as a static frontend on GitHub Pages with **zero backend servers, zero API keys, and zero external inference calls**. All ML models, ONNX Runtime Web WASM binaries, and English OCR data (`~42.2 MB` total) are served same-origin from `public/` and executed single-threaded inside a Web Worker (no `SharedArrayBuffer` / COOP-COEP headers required).
+VeilCheck ships as a static frontend on GitHub Pages with **zero backend servers, zero API keys, and zero external inference calls**. All ML models, ONNX Runtime Web WASM binaries, and English OCR data (`~42.2 MB` total) are served same-origin from `public/` and executed single-threaded inside a Web Worker (no `SharedArrayBuffer` / COOP-COEP headers required). After the first visit, assets load directly from the browser cache; even during the initial ~2.4 s MiniLM warmup, Layer 1 + 2A return an immediate `< 15 ms` score and automatically upgrade once MiniLM is ready.
 
 ```text
 Input: Suspicious Text (EN / JA)  OR  Screenshot / QR Notice Image (PNG / JPEG)
@@ -39,7 +39,7 @@ Input: Suspicious Text (EN / JA)  OR  Screenshot / QR Notice Image (PNG / JPEG)
 │  • Calibrated L2 Logistic Regression    │ │   (Web Worker, same-origin)      │
 │    (l2a_model.onnx, 1.1 KB, opset 15)   │ │  • Xenova/all-MiniLM-L6-v2 (q8,  │
 │  • ONNX Runtime Web WASM + pure-TS      │ │    21.91 MB, allowRemoteModels=  │
-│    parity fallback (max diff = 0.0)     │ │    false) via Transformers.js v4 │
+│    parity fallback (max diff ≤ 0.1 pts) │ │    false) via Transformers.js v4 │
 │  • 20-model cluster-bootstrap ensemble  │ │  • Cosine similarity to 5 scam   │
 │    for 95% confidence intervals (1.96σ) │ │    manipulation tactics          │
 └────────────────────┬────────────────────┘ └────────────────┬─────────────────┘
@@ -109,24 +109,24 @@ Verify VeilCheck's Zero-Trust guarantee directly in your browser in under 30 sec
 
 ## 4. Benchmark (Measured Results & Anti-Leakage Protocol)
 
-All figures below come directly from [`data/metrics.json`](./data/metrics.json), produced by `training/evaluate.py` on the strictly held-out evaluation split (`evaluated_at: 2026-12-20T17:40:55Z`).
+All figures below come directly from [`data/metrics.json`](./data/metrics.json), produced by `training/evaluate.py` on the strictly held-out evaluation split (`evaluated_at: 2026-12-20T21:37:20Z`).
 
 ### Holdout Comparison (`N = 192`: 96 Malicious [36 Regular + 60 Zero-Shot Adversarial] / 96 Benign [80 Hard Negatives])
 
 | Method | Precision | Recall | **F1 Score** | Adversarial Recall (60) | Benign FPR (96) | Hard-Neg FPR (80) | Holdout-Only Brand Recall (52) | Avg Inference (CPU) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Keyword Baseline** *(Train-tuned cutoff `>= 3` hits)* | 0.8209 | 0.5729 | **0.6748** | 0.3833 (38.3%) | 0.1250 (12.5%) | 0.1500 (15.0%) | 0.3654 | 1.02 ms |
+| **Keyword Baseline** *(Train-tuned cutoff `>= 3` hits)* | 0.8209 | 0.5729 | **0.6748** | 0.3833 (38.3%) | 0.1250 (12.5%) | 0.1500 (15.0%) | 0.3654 | 1.59 ms |
 | **Deterministic Only** *(Layer 1 heuristics)* | 1.0000 | 0.7917 | **0.8837** | 0.7667 (76.7%) | 0.0000 (0.0%) | 0.0000 (0.0%) | 0.6538 | 0.004 ms |
-| **VeilCheck Hybrid** *(L1 + L2A ONNX + L3, `L2B = 0`)* | **1.0000** | **0.8958** | **0.9451** | **0.8333 (83.3%)** | **0.0000 (0.0%)** | **0.0000 (0.0%)** | **0.8077** | 0.13 ms |
+| **VeilCheck Hybrid** *(L1 + L2A ONNX + L3, `L2B = 0`)* | **1.0000** | **0.9167** | **0.9565** | **0.8667 (86.7%)** | **0.0000 (0.0%)** | **0.0000 (0.0%)** | **0.8462** | 0.07 ms |
 
 ### Acceptance Gates (`all_gates_passed: true`)
 
 | Gate | Target | Measured | Status |
 |---|---|---|---|
-| Hybrid F1 lift over Keyword Baseline | `>= +0.15` | **`+0.2703`** (`0.9451 - 0.6748`) | **PASS** |
-| Zero-Shot Adversarial Recall (`N = 60`) | `>= 0.80` | **`0.8333`** (`50 / 60`) | **PASS** |
+| Hybrid F1 lift over Keyword Baseline | `>= +0.15` | **`+0.2817`** (`0.9565 - 0.6748`) | **PASS** |
+| Zero-Shot Adversarial Recall (`N = 60`) | `>= 0.80` | **`0.8667`** (`52 / 60`) | **PASS** |
 | Benign False Positive Rate (`N = 96`) | `<= 0.05` | **`0.0000`** (`0 / 96`) | **PASS** |
-| ONNX vs. Pure-TS fallback score parity | `< 0.2 pts` | **`0.0000 pts`** max diff | **PASS** |
+| ONNX vs. Pure-TS fallback score parity | `< 0.2 pts` | **`0.1000 pts`** max diff | **PASS** |
 
 ### Zero-Shot Adversarial Recall by Evasion Type (Holdout, `N = 60`)
 
@@ -137,16 +137,16 @@ All figures below come directly from [`data/metrics.json`](./data/metrics.json),
 | `leetspeak_mask` (`P@yP4l`, masked kanji) | 7 / 10 (70.0%) | 10 / 10 (100.0%) | **10 / 10 (100.0%)** |
 | `url_evasion` (`@`-trick, Punycode, subdomains) | 8 / 10 (80.0%) | 8 / 10 (80.0%) | **10 / 10 (100.0%)** |
 | `image_qr_ocr` (Synthetic QR + OCR payload) | 0 / 10 (0.0%) | 10 / 10 (100.0%) | **10 / 10 (100.0%)** |
-| `paraphrase_no_kw` (Keyword-free euphemisms) | 0 / 10 (0.0%) | 0 / 10 (0.0%) | **0 / 10 (0.0%)** \* |
+| `paraphrase_no_kw` (Keyword-free euphemisms) | 0 / 10 (0.0%) | 0 / 10 (0.0%) | **2 / 10 (20.0%)** \* |
 
-*\*Honest scope note: The offline CPU evaluation script measures Layer 1 + Layer 2A + Layer 3 with `logit_L2B = 0`. All 10 Holdout false negatives belong exclusively to `paraphrase_no_kw`, which intentionally removes all dictionary keywords to isolate the role of **Layer 2B (`all-MiniLM-L6-v2` semantic tactic embeddings)** running live in the browser. Zero false positives occurred across all 96 benign Holdout samples (including 80 Hard Negatives), with mean Holdout scores of `90.44` (malicious) vs. `0.31` (benign) and mean bootstrap uncertainty half-width `±7.08`.*
+*\*Honest scope note: The offline CPU evaluation script measures Layer 1 + Layer 2A + Layer 3 with `logit_L2B = 0`. All 8 remaining Holdout false negatives belong exclusively to `paraphrase_no_kw`, which intentionally removes all dictionary keywords to isolate the role of **Layer 2B (`all-MiniLM-L6-v2` semantic tactic embeddings)** running live in the browser. Zero false positives occurred across all 96 benign Holdout samples (including 80 Hard Negatives), with mean Holdout scores of `91.16` (malicious) vs. `0.00` (benign) and mean bootstrap uncertainty half-width `±7.02`.*
 
 ### Dataset Specification & Leak Prevention
 
 - **480 strictly synthetic samples** generated deterministically (`SEED = 20261221`, [`scripts/generate-dataset.ts`](./scripts/generate-dataset.ts)): 240 malicious (6 categories: delivery smishing, account phishing, bilingual *yami-baito*, fake tech support, crypto/lottery giveaway, Quishing payloads) and 240 benign (200 = **83.3% Hard Negatives** containing legit brand names, urgent deadlines, or security advice).
 - **Template-Family Disjoint Split:** 120 independent template families (10 per category) are partitioned *before* generation into **Train (288 samples, 6 families/category, 0 adversarial)** and **Holdout (192 samples, 4 families/category, 60 zero-shot adversarial)**.
 - **Unseen Brand Holdout:** 4 of 20 monitored brands (`DHL`, `Netflix`, `Rakuten`, `FedEx`) appear *only* in Holdout malicious samples (`52` cases) to verify Levenshtein structural generalization rather than brand memorization.
-- **Fail-Closed Leak Assertions:** Both `training/train.py` and `training/evaluate.py` enforce `train_template_families ∩ holdout_template_families == ∅`, zero cross-split SHA-256 text duplicates, and zero adversarial/holdout-brand samples in Train before executing (`leak_assertions_passed: true`). Hyperparameters (`C = 0.1` via 5-fold `StratifiedGroupKFold`), Platt calibration, and 20 bootstrap models are fit exclusively inside Train.
+- **Fail-Closed Leak Assertions:** Both `training/train.py` and `training/evaluate.py` enforce `train_template_families ∩ holdout_template_families == ∅`, zero cross-split SHA-256 text duplicates, and zero adversarial/holdout-brand samples in Train before executing (`leak_assertions_passed: true`). Hyperparameters (`C = 2.0` via 5-fold `StratifiedGroupKFold`), Platt calibration, and 20 bootstrap models are fit exclusively inside Train.
 - **Data Safety:** All URLs use RFC 2606 reserved domains (`.example` / `.invalid`) or RFC 5737 test IPs (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`), and all phone numbers use fictional `555-01xx` ranges. No real victim messages or PII are included.
 
 ---
@@ -188,7 +188,7 @@ npm run dev          # Local dev server
 
 ```bash
 npm run typecheck    # tsc --noEmit
-npm test             # Vitest suite (66 unit & integration tests across 11 files)
+npm test             # Vitest suite (73 unit & integration tests across 11 files)
 npm run build        # Typecheck + production Vite bundle to dist/
 npm run preview      # Serve production dist/ locally at http://localhost:4173/veilcheck/
 ```
@@ -202,11 +202,11 @@ npm run generate-dataset
 # 2. Extract single-source 34-dim structural feature matrix via src/core/features.ts
 npm run extract-features -- --input data/dataset.jsonl --output data/features.jsonl
 
-# 3. Train calibrated Layer 2A ONNX + 20-model bootstrap ensemble (CPU, ~7s)
+# 3. Train calibrated Layer 2A ONNX + 20-model bootstrap ensemble (CPU, ~11s)
 python3 training/train.py
 
 # 4. Run fail-closed leak assertions & Holdout evaluation -> data/metrics.json
-python3 training/evaluate.py
+npm run eval         # runs: python3 training/evaluate.py
 ```
 
 ---
@@ -220,14 +220,14 @@ python3 training/evaluate.py
   - `tesseract.js` v7 — same-origin English LSTM OCR (`eng.traineddata.gz`)
   - `jsqr` — pure JavaScript QR code decoding
 - **Offline CPU Training & Evaluation Pipeline:** Python 3, `scikit-learn` (`StandardScaler`, `LogisticRegression`, `StratifiedGroupKFold`), `skl2onnx` (opset 15), `onnxruntime`
-- **Testing & Deployment:** Vitest (`66` automated tests across 11 files), GitHub Actions, GitHub Pages
+- **Testing & Deployment:** Vitest (`73` automated tests across 11 files), GitHub Actions, GitHub Pages
 
 ---
 
 ## 8. Built During ForgeHacks December 2026 & Attribution
 
 - **Original Work Created During the Hackathon (from 2026-12-20 12:00 PM ET / 2026-12-21 02:00 JST onward):**
-  All VeilCheck application source code (`src/`), single-source 34-feature forensic extractor (`src/core/features.ts`), deterministic 480-sample synthetic dataset generator (`scripts/generate-dataset.ts`), Layer 2A calibrated ONNX + 20-model bootstrap training & Holdout evaluation scripts (`training/`), Layer 3 attack-chain graph & Bayesian log-odds scoring engine (`src/core/scoring.ts`), Layer 4 UI components, local Canvas Family Warning Card generator, 6-Attack Adversarial Stress Test, 8 synthetic presets, and 66-case test suite (`tests/`) were created from scratch during the official ForgeHacks December 2026 build window (verifiable via initial Git commit `9cc2c5a` at `2026-12-20 17:01:52 UTC` / `2026-12-21 02:01:52 JST`).
+  All VeilCheck application source code (`src/`), single-source 34-feature forensic extractor (`src/core/features.ts`), deterministic 480-sample synthetic dataset generator (`scripts/generate-dataset.ts`), Layer 2A calibrated ONNX + 20-model bootstrap training & Holdout evaluation scripts (`training/`), Layer 3 attack-chain graph & Bayesian log-odds scoring engine (`src/core/scoring.ts`), Layer 4 UI components, local Canvas Family Warning Card generator, 6-Attack Adversarial Stress Test, 8 synthetic presets, and 73-case test suite (`tests/`) were created from scratch during the official ForgeHacks December 2026 build window (verifiable via initial Git commit `9cc2c5a` at `2026-12-20 17:01:52 UTC` / `2026-12-21 02:01:52 JST`).
 - **Pre-Trained Open-Source Models & Runtimes Used:**
   VeilCheck bundles the following pre-trained open-source models and libraries as local, same-origin execution primitives (no external API calls):
   - [`Xenova/all-MiniLM-L6-v2`](https://huggingface.co/Xenova/all-MiniLM-L6-v2) (quantized ONNX export of `sentence-transformers/all-MiniLM-L6-v2`) — Apache-2.0
