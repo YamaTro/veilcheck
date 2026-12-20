@@ -1,6 +1,12 @@
 /// <reference lib="webworker" />
 
-import { env, pipeline, type FeatureExtractionPipeline } from '@huggingface/transformers';
+import {
+  AutoModel,
+  BertTokenizer,
+  env,
+  type PreTrainedModel,
+  type PreTrainedTokenizer,
+} from '@huggingface/transformers';
 import { extractFeatures } from '../core/features';
 import { computeRiskScore, type TacticScores } from '../core/scoring';
 import { configureSameOriginOrtWasm, Layer2ARunner } from './l2a';
@@ -21,7 +27,8 @@ import {
 const DEFAULT_L2B_TIMEOUT_MS = 30_000;
 
 const l2aRunner = new Layer2ARunner();
-let l2bExtractor: FeatureExtractionPipeline | null = null;
+let l2bTokenizer: PreTrainedTokenizer | null = null;
+let l2bModel: PreTrainedModel | null = null;
 let anchorEmbeddings: AnchorEmbeddingMap | null = null;
 
 let status: WorkerEngineStatus = {
@@ -68,25 +75,72 @@ function configureTransformersSameOrigin(baseUrl: string): void {
   }
 }
 
+function meanPoolAndNormalize(
+  lastHiddenState: { data: ArrayLike<number>; dims: readonly number[] },
+  attentionMask: { data: ArrayLike<number | bigint> },
+): Float32Array {
+  const seqLen = lastHiddenState.dims[1] ?? 0;
+  const hiddenSize = lastHiddenState.dims[2] ?? 0;
+  const pooled = new Float32Array(hiddenSize);
+  let maskSum = 0;
+
+  for (let t = 0; t < seqLen; t += 1) {
+    const m = Number(attentionMask.data[t] ?? 0);
+    if (m <= 0) continue;
+    maskSum += m;
+    const base = t * hiddenSize;
+    for (let d = 0; d < hiddenSize; d += 1) {
+      pooled[d] += Number(lastHiddenState.data[base + d]) * m;
+    }
+  }
+
+  const denom = Math.max(maskSum, 1e-9);
+  let normSq = 0;
+  for (let d = 0; d < hiddenSize; d += 1) {
+    pooled[d] /= denom;
+    normSq += pooled[d] * pooled[d];
+  }
+  const norm = Math.sqrt(normSq);
+  if (norm > 1e-12) {
+    for (let d = 0; d < hiddenSize; d += 1) {
+      pooled[d] /= norm;
+    }
+  }
+  return pooled;
+}
+
 async function embedSingleText(
-  extractor: FeatureExtractionPipeline,
+  tokenizer: PreTrainedTokenizer,
+  model: PreTrainedModel,
   text: string,
 ): Promise<Float32Array> {
-  const output = await extractor(text, {
-    pooling: 'mean',
-    normalize: true,
+  const encoded = tokenizer(text, {
+    padding: true,
+    truncation: true,
   });
-  return Float32Array.from(output.data as ArrayLike<number>);
+  const outputs = (await model(encoded)) as {
+    last_hidden_state?: { data: ArrayLike<number>; dims: readonly number[] };
+    token_embeddings?: { data: ArrayLike<number>; dims: readonly number[] };
+  };
+  const hidden = outputs.last_hidden_state ?? outputs.token_embeddings;
+  if (!hidden) {
+    throw new Error('MiniLM model did not emit last_hidden_state tensor.');
+  }
+  const mask = encoded.attention_mask as unknown as {
+    data: ArrayLike<number | bigint>;
+  };
+  return meanPoolAndNormalize(hidden, mask);
 }
 
 async function buildAnchorEmbeddings(
-  extractor: FeatureExtractionPipeline,
+  tokenizer: PreTrainedTokenizer,
+  model: PreTrainedModel,
 ): Promise<AnchorEmbeddingMap> {
   const map = {} as Record<TacticKey, Float32Array[]>;
   for (const dim of TACTIC_DIMENSIONS) {
     const vectors: Float32Array[] = [];
     for (const phrase of dim.anchors) {
-      vectors.push(await embedSingleText(extractor, phrase));
+      vectors.push(await embedSingleText(tokenizer, model, phrase));
     }
     map[dim.key] = vectors;
   }
@@ -119,14 +173,34 @@ async function initLayer2B(baseUrl: string, timeoutMs: number): Promise<void> {
   try {
     configureTransformersSameOrigin(baseUrl);
 
+    const cleanBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
     const loadPipeline = async () => {
-      const extractor = await pipeline('feature-extraction', 'all-MiniLM-L6-v2', {
-        dtype: 'q8',
-        device: 'wasm',
-        local_files_only: true,
-      });
-      const anchors = await buildAnchorEmbeddings(extractor);
-      return { extractor, anchors };
+      // Fetch tokenizer JSON explicitly from same-origin public/models/ and construct BertTokenizer
+      // directly so Transformers.js v4 never probes remote metadata when allowRemoteModels=false.
+      const [tokenizerJsonRes, tokenizerConfigRes, model] = await Promise.all([
+        fetch(`${cleanBase}models/all-MiniLM-L6-v2/tokenizer.json`),
+        fetch(`${cleanBase}models/all-MiniLM-L6-v2/tokenizer_config.json`),
+        AutoModel.from_pretrained('all-MiniLM-L6-v2', {
+          dtype: 'q8',
+          device: 'wasm',
+          local_files_only: true,
+        }),
+      ]);
+      if (!tokenizerJsonRes.ok) {
+        throw new Error(`Failed to fetch tokenizer.json (HTTP ${tokenizerJsonRes.status})`);
+      }
+      if (!tokenizerConfigRes.ok) {
+        throw new Error(
+          `Failed to fetch tokenizer_config.json (HTTP ${tokenizerConfigRes.status})`,
+        );
+      }
+      const [tokenizerJson, tokenizerConfig] = await Promise.all([
+        tokenizerJsonRes.json(),
+        tokenizerConfigRes.json(),
+      ]);
+      const tokenizer = new BertTokenizer(tokenizerJson, tokenizerConfig);
+      const anchors = await buildAnchorEmbeddings(tokenizer, model);
+      return { tokenizer, model, anchors };
     };
 
     const loaded = await withTimeout(
@@ -134,7 +208,8 @@ async function initLayer2B(baseUrl: string, timeoutMs: number): Promise<void> {
       timeoutMs,
       'Layer 2B MiniLM model load',
     );
-    l2bExtractor = loaded.extractor;
+    l2bTokenizer = loaded.tokenizer;
+    l2bModel = loaded.model;
     anchorEmbeddings = loaded.anchors;
 
     updateStatus({
@@ -143,7 +218,8 @@ async function initLayer2B(baseUrl: string, timeoutMs: number): Promise<void> {
       l2bLoadMs: Math.round(performance.now() - t0),
     });
   } catch (err) {
-    l2bExtractor = null;
+    l2bTokenizer = null;
+    l2bModel = null;
     anchorEmbeddings = null;
     updateStatus({
       l2bState: 'fallback',
@@ -220,13 +296,13 @@ async function handleAnalyze(payload: WorkerAnalyzePayload): Promise<void> {
     // Layer 2B: MiniLM 5-dimension psychological tactic cosine scoring (graceful null fallback)
     const tL2B = performance.now();
     let tactics: TacticScores | null = null;
-    if (l2bExtractor && anchorEmbeddings) {
+    if (l2bTokenizer && l2bModel && anchorEmbeddings) {
       const semanticInput = features.debug.normalization.deobfuscatedText.trim();
       const segments = splitTextIntoSegments(semanticInput, 6);
       if (segments.length > 0) {
         const segVecs: Float32Array[] = [];
         for (const seg of segments) {
-          segVecs.push(await embedSingleText(l2bExtractor, seg));
+          segVecs.push(await embedSingleText(l2bTokenizer, l2bModel, seg));
         }
         tactics = computeTacticScoresFromEmbeddings(segVecs, anchorEmbeddings);
       }
