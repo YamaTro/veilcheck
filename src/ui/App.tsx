@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { formatLastScanNetwork, type NetworkDelta } from '../core/network';
-import type { HighlightSpan } from '../core/types';
-import { WALKING_SKELETON_PRESETS, type PresetSample } from '../data/presets';
+import { PRESETS, type PresetSample } from '../data/presets';
 import { VeilCheckEngine, type EngineReadiness, type FullScanOutput } from '../ml/engine';
-import { TACTIC_DIMENSIONS } from '../ml/tactics';
+import { AttackChainDiagram } from './components/AttackChainDiagram';
+import { BenchmarkSection } from './components/BenchmarkSection';
+import { EvidencePanel } from './components/EvidencePanel';
+import { FamilyWarningCard } from './components/FamilyWarningCard';
+import { RiskGauge } from './components/RiskGauge';
+import { StressTestPanel } from './components/StressTestPanel';
+import { TacticsPanel } from './components/TacticsPanel';
 
 interface LastScanInput {
   readonly kind: 'text' | 'image';
@@ -11,62 +16,7 @@ interface LastScanInput {
   readonly imageBlob: Blob | null;
 }
 
-function classifyHighlight(span: HighlightSpan): string {
-  if (span.suppressed) return 'suppressed';
-  if (
-    span.category === 'homoglyph' ||
-    span.category === 'zero_width' ||
-    span.category === 'bidi_control' ||
-    span.category === 'obfuscation'
-  ) {
-    return 'anomaly';
-  }
-  if (span.category === 'url_suspicious') {
-    return 'url';
-  }
-  return 'signal';
-}
-
-interface TextSegment {
-  readonly text: string;
-  readonly span: HighlightSpan | null;
-}
-
-function buildHighlightSegments(
-  sourceText: string,
-  spans: readonly HighlightSpan[],
-): TextSegment[] {
-  if (!sourceText) return [];
-  if (spans.length === 0) return [{ text: sourceText, span: null }];
-
-  // Keep non-overlapping spans in display order (preferring earlier/longer spans)
-  const valid = spans
-    .filter((s) => s.start >= 0 && s.end > s.start && s.end <= sourceText.length)
-    .sort((a, b) => a.start - b.start || b.end - a.end);
-
-  const merged: HighlightSpan[] = [];
-  let cursor = 0;
-  for (const s of valid) {
-    if (s.start >= cursor) {
-      merged.push(s);
-      cursor = s.end;
-    }
-  }
-
-  const out: TextSegment[] = [];
-  let pos = 0;
-  for (const s of merged) {
-    if (s.start > pos) {
-      out.push({ text: sourceText.slice(pos, s.start), span: null });
-    }
-    out.push({ text: sourceText.slice(s.start, s.end), span: s });
-    pos = s.end;
-  }
-  if (pos < sourceText.length) {
-    out.push({ text: sourceText.slice(pos), span: null });
-  }
-  return out;
-}
+type ToolTabId = 'warning' | 'stress' | 'benchmark';
 
 export function App() {
   const engineRef = useRef<VeilCheckEngine | null>(null);
@@ -83,6 +33,9 @@ export function App() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ToolTabId>('benchmark');
+
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanOutput, setScanOutput] = useState<FullScanOutput | null>(null);
@@ -90,10 +43,12 @@ export function App() {
 
   const lastInputRef = useRef<LastScanInput | null>(null);
   const prevL2BStateRef = useRef<string>('idle');
+  const toolsRef = useRef<HTMLElement | null>(null);
+  const resultsTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const engine = engineRef.current!;
-    const presetImages = WALKING_SKELETON_PRESETS.map((p) => p.imageAsset).filter(
+    const presetImages = PRESETS.map((p) => p.imageAsset).filter(
       (a): a is string => Boolean(a),
     );
     const unsubscribe = engine.subscribe((next) => {
@@ -105,7 +60,7 @@ export function App() {
     };
   }, []);
 
-  // Auto re-evaluate currently displayed scan once Layer 2B MiniLM finishes loading (REVIEW-04 §1.2)
+  // Auto re-evaluate currently displayed scan once Layer 2B MiniLM finishes loading
   useEffect(() => {
     const prev = prevL2BStateRef.current;
     const curr = readiness.worker.l2bState;
@@ -113,7 +68,7 @@ export function App() {
 
     if (prev !== 'ready' && curr === 'ready' && lastInputRef.current && !scanning) {
       const pending = lastInputRef.current;
-      void runScan(pending.text, pending.imageBlob);
+      void runScan(pending.text, pending.imageBlob, activePresetId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readiness.worker.l2bState]);
@@ -138,7 +93,11 @@ export function App() {
     setPreviewUrl(null);
   }
 
-  async function runScan(text: string, imageBlob: Blob | null) {
+  async function runScan(
+    text: string,
+    imageBlob: Blob | null,
+    presetId: string | null = null,
+  ) {
     const engine = engineRef.current!;
     const trimmed = text.trim();
     if (!imageBlob && trimmed.length === 0) {
@@ -148,6 +107,7 @@ export function App() {
 
     setScanning(true);
     setScanError(null);
+    setActivePresetId(presetId);
     lastInputRef.current = {
       kind: imageBlob ? 'image' : 'text',
       text,
@@ -174,7 +134,7 @@ export function App() {
         setTextInput('');
         const blob = await engineRef.current!.getPresetImageBlob(preset.imageAsset);
         attachImageBlob(blob, `${preset.title} (${preset.imageAsset})`);
-        await runScan('', blob);
+        await runScan('', blob, preset.id);
       } catch (err) {
         setScanError(
           err instanceof Error ? err.message : 'Failed to load preset image.',
@@ -185,12 +145,25 @@ export function App() {
 
     clearImage();
     setTextInput(preset.text);
-    await runScan(preset.text, null);
+    await runScan(preset.text, null, preset.id);
+  }
+
+  function handleInspectStressVariant(obfuscatedText: string) {
+    clearImage();
+    setTextInput(obfuscatedText);
+    void runScan(obfuscatedText, null, null);
+    resultsTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function jumpToToolTab(tab: ToolTabId) {
+    setActiveTab(tab);
+    toolsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (file) {
+      setActivePresetId(null);
       attachImageBlob(file, file.name);
     }
   }
@@ -200,6 +173,7 @@ export function App() {
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
     if (file && file.type.startsWith('image/')) {
+      setActivePresetId(null);
       attachImageBlob(file, file.name);
     }
   }
@@ -207,11 +181,12 @@ export function App() {
   const analysis = scanOutput?.analysis ?? null;
   const scoring = analysis?.scoring ?? null;
   const features = analysis?.features ?? null;
+  const activePreset = activePresetId
+    ? PRESETS.find((p) => p.id === activePresetId) ?? null
+    : null;
 
-  const xraySegments = useMemo(() => {
-    if (!features) return [];
-    return buildHighlightSegments(features.debug.combinedText, features.spans);
-  }, [features]);
+  // Source text for Adversarial Stress Test: prefer analyzed combined text (includes OCR/QR), fallback to textarea
+  const stressSourceText = features?.debug.combinedText || textInput;
 
   const l2aPillClass =
     readiness.worker.l2aState === 'ready'
@@ -240,16 +215,37 @@ export function App() {
     <div className="vc-shell">
       <header className="vc-header">
         <div className="vc-brand">
-          <h1>VeilCheck</h1>
+          <div className="vc-brand-title-row">
+            <span className="vc-logo-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28">
+                <rect width="32" height="32" rx="8" fill="#132233" />
+                <path
+                  d="M16 4.5l9.5 3.8v6.8c0 6.1-4.1 11-9.5 12.4-5.4-1.4-9.5-6.3-9.5-12.4V8.3L16 4.5z"
+                  fill="none"
+                  stroke="#38b2f6"
+                  strokeWidth="2.2"
+                />
+                <path
+                  d="M11.8 16.2l3 3 5.8-6.1"
+                  fill="none"
+                  stroke="#2dd4a0"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <h1>VeilCheck</h1>
+          </div>
           <p>
             100% browser-native multimodal scam forensic engine — zero cloud calls, zero bytes sent.
           </p>
         </div>
 
-        <div className="vc-status-strip">
+        <div className="vc-status-strip" aria-label="Local engine status">
           <span className={`vc-pill ${l2aPillClass}`}>
             {readiness.worker.l2aState === 'ready'
-              ? `L1+L2A Ready (${readiness.worker.l2aMode === 'onnx' ? 'ONNX WASM' : 'Pure-TS R3'})`
+              ? `L1+L2A ${readiness.worker.l2aMode === 'onnx' ? 'ONNX' : 'Pure-TS'}`
               : readiness.worker.l2aState === 'error'
                 ? 'L2A Error'
                 : 'L1+L2A Loading...'}
@@ -257,18 +253,18 @@ export function App() {
 
           <span className={`vc-pill ${l2bPillClass}`}>
             {readiness.worker.l2bState === 'ready'
-              ? `L2B MiniLM Ready (${readiness.worker.l2bLoadMs} ms)`
+              ? `MiniLM Ready (${readiness.worker.l2bLoadMs} ms)`
               : readiness.worker.l2bState === 'fallback'
-                ? 'L2B Fast Forensic Fallback'
-                : 'L2B MiniLM Loading...'}
+                ? 'Fast Forensic Fallback'
+                : 'MiniLM Loading...'}
           </span>
 
           <span className={`vc-pill ${ocrPillClass}`}>
             {readiness.ocrState === 'ready'
-              ? `OCR Preloaded (eng, ${readiness.ocrLoadMs} ms)`
+              ? `OCR Ready (eng)`
               : readiness.ocrState === 'error'
                 ? 'OCR Unavailable'
-                : 'OCR Preloading (eng)...'}
+                : 'OCR Preloading...'}
           </span>
 
           {readiness.offlineReady && (
@@ -284,31 +280,65 @@ export function App() {
         </div>
       </header>
 
-      <section className="vc-presets" aria-label="Sample presets">
-        <span className="vc-presets-label">Try Preset:</span>
-        {WALKING_SKELETON_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className={`vc-preset-btn ${preset.expectedRisk === 'low' ? 'benign' : 'malicious'}`}
-            disabled={scanning || readiness.worker.l2aState !== 'ready'}
-            onClick={() => void handlePresetClick(preset)}
-            title={preset.summary}
-          >
-            {preset.shortLabel}
-          </button>
-        ))}
+      {/* Curated 8 Presets Strip */}
+      <section className="vc-presets-section" aria-label="Curated forensic presets">
+        <div className="vc-presets-head">
+          <div>
+            <h2>Sample Scenarios (8 Synthetic Presets)</h2>
+            <p>
+              Click any scenario to run a live local scan — synthetic domains (.example / .invalid), RFC 5737 test IPs, and 555 numbers only.
+            </p>
+          </div>
+          <span className="vc-presets-hint">1-click local analysis</span>
+        </div>
+
+        <div className="vc-presets-grid">
+          {PRESETS.map((preset) => {
+            const isSelected = activePresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className={`vc-preset-card ${preset.expectedRisk} ${isSelected ? 'selected' : ''}`}
+                disabled={scanning || readiness.worker.l2aState !== 'ready'}
+                onClick={() => void handlePresetClick(preset)}
+                title={preset.summary}
+              >
+                <div className="vc-preset-top">
+                  <span className="vc-preset-name">{preset.shortLabel}</span>
+                  <span className={`vc-band-pill ${preset.expectedRisk}`}>
+                    {preset.expectedRisk === 'high' ? 'High' : 'Low'}{' '}
+                    {preset.expectedBand[0]}–{preset.expectedBand[1]}
+                  </span>
+                </div>
+                <span className="vc-preset-cat">{preset.categoryTag}</span>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
-      <div className="vc-grid">
+      {/* Primary Two-Column Forensic Workspace */}
+      <main className="vc-workspace" ref={resultsTopRef}>
         {/* Left column: Input */}
-        <section className="vc-card" aria-label="Message and image input">
-          <h2>1. Input Message or Screenshot / QR</h2>
+        <section className="vc-panel vc-input-panel" aria-label="Message and image input">
+          <div className="vc-panel-head">
+            <div>
+              <h2>Inspect Message or Screenshot</h2>
+              <p className="vc-panel-sub">
+                Paste suspicious SMS/DM text, or drop a screenshot / QR slip for local OCR &amp; QR decoding
+              </p>
+            </div>
+          </div>
+
           <textarea
             className="vc-textarea"
-            placeholder="Paste a suspicious SMS, DM, recruitment message, or URL here..."
+            placeholder="Paste a suspicious SMS, recruitment DM, courier notice, or URL here..."
             value={textInput}
-            onChange={(e) => setTextInput(e.target.value)}
+            onChange={(e) => {
+              setActivePresetId(null);
+              setTextInput(e.target.value);
+            }}
             aria-label="Suspicious message text"
           />
 
@@ -322,35 +352,36 @@ export function App() {
             onDrop={handleDrop}
           >
             <div className="vc-file-row">
-              <span>
-                <strong>Image Upload (QR + English OCR):</strong>{' '}
-                {selectedFileName || 'Drop PNG/JPEG here or pick a file'}
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={handleFileChange}
-                aria-label="Upload screenshot or QR image"
-              />
+              <div className="vc-file-copy">
+                <strong>Screenshot / QR Image (Local jsQR + English OCR)</strong>
+                <span>{selectedFileName || 'Drop PNG/JPEG here or choose a local file'}</span>
+              </div>
+              <label className="vc-file-picker">
+                <span>Choose Image</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  aria-label="Upload screenshot or QR image"
+                />
+              </label>
             </div>
 
             {previewUrl && (
-              <>
+              <div className="vc-preview-wrap">
                 <img
                   src={previewUrl}
                   alt="Uploaded preview"
                   className="vc-preview-img"
                 />
-                <div>
-                  <button
-                    type="button"
-                    className="vc-btn-secondary"
-                    onClick={clearImage}
-                  >
-                    Remove Image
-                  </button>
-                </div>
-              </>
+                <button
+                  type="button"
+                  className="vc-btn-ghost"
+                  onClick={clearImage}
+                >
+                  Remove Image
+                </button>
+              </div>
             )}
           </div>
 
@@ -359,7 +390,7 @@ export function App() {
               type="button"
               className="vc-btn-primary"
               disabled={scanning || readiness.worker.l2aState !== 'ready'}
-              onClick={() => void runScan(textInput, selectedFile)}
+              onClick={() => void runScan(textInput, selectedFile, activePresetId)}
             >
               {scanning
                 ? 'Analyzing locally...'
@@ -376,6 +407,7 @@ export function App() {
                 clearImage();
                 setScanOutput(null);
                 setScanError(null);
+                setActivePresetId(null);
                 lastInputRef.current = null;
               }}
             >
@@ -385,13 +417,13 @@ export function App() {
 
           {readiness.worker.l2bState === 'loading' && (
             <div className="vc-banner">
-              Tactic model loading (all-MiniLM-L6-v2)... Fast Forensic mode (L1+L2A) is already active and will auto-update results once MiniLM is ready.
+              Loading local tactic model (<code>all-MiniLM-L6-v2</code>)... Fast Forensic mode (L1+L2A) is ready now and will automatically refresh scores once MiniLM finishes loading.
             </div>
           )}
 
           {readiness.worker.l2bState === 'fallback' && (
             <div className="vc-banner warn">
-              Running in Fast Forensic mode (L1+L2A, logit_L2B = 0).{' '}
+              Running in Fast Forensic mode (L1+L2A, <code>logit_L2B = 0</code>).{' '}
               {readiness.worker.l2bError ?? ''}
             </div>
           )}
@@ -400,189 +432,144 @@ export function App() {
           {scanOutput?.notice && (
             <div className="vc-banner warn">{scanOutput.notice}</div>
           )}
+
+          {scoring && (
+            <div className="vc-quick-jumps">
+              <button
+                type="button"
+                className="vc-jump-btn"
+                onClick={() => jumpToToolTab('warning')}
+              >
+                Open Family Warning Card
+              </button>
+              <button
+                type="button"
+                className="vc-jump-btn"
+                onClick={() => jumpToToolTab('stress')}
+              >
+                Run 6-Attack Stress Test
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Right column: Forensic Analysis Results */}
-        <div>
+        <div className="vc-results-col">
           {!scoring || !features || !analysis ? (
-            <section className="vc-card">
-              <div className="vc-empty">
-                Select a preset above or paste a message / upload a QR screenshot and click{' '}
-                <strong>Analyze Message</strong>. All ML inference, QR decoding, and English OCR run 100% locally in your browser.
+            <section className="vc-panel vc-empty-panel">
+              <h2>Ready for Zero-Trust Inspection</h2>
+              <p>
+                Choose any of the 8 synthetic presets above, or paste a suspicious message / drop a QR screenshot on the left. Every forensic check — Unicode X-Ray, URL brand impersonation, ONNX structural scoring, MiniLM psychological tactics, jsQR, and English OCR — executes locally inside your browser.
+              </p>
+              <div className="vc-empty-layers">
+                <div className="vc-layer-chip">
+                  <strong>Layer 1</strong>
+                  <span>Unicode X-Ray, URL Forensics, QR &amp; OCR</span>
+                </div>
+                <div className="vc-layer-chip">
+                  <strong>Layer 2</strong>
+                  <span>Calibrated ONNX Model + MiniLM 5-Tactic Vectors</span>
+                </div>
+                <div className="vc-layer-chip">
+                  <strong>Layer 3</strong>
+                  <span>4-Stage Attack Chain &amp; Bootstrap Uncertainty</span>
+                </div>
               </div>
             </section>
           ) : (
             <>
-              {/* Score & Uncertainty */}
-              <section className="vc-card" aria-label="Risk assessment">
-                <h2>2. Risk Assessment & Uncertainty</h2>
-                <div className={`vc-score-hero ${scoring.riskLevel}`}>
-                  <div>
-                    <div>
-                      <span className="vc-score-num">{scoring.score.toFixed(1)}</span>
-                      <span className="vc-score-unc">
-                        ± {scoring.uncertainty.halfWidth.toFixed(1)}
-                      </span>
-                    </div>
-                    <div className="vc-score-band">
-                      95% Bootstrap Range: {scoring.uncertainty.lowerBound.toFixed(1)} –{' '}
-                      {scoring.uncertainty.upperBound.toFixed(1)} / 100 (Thresholds: High ≥{' '}
-                      {scoring.thresholds.high}, Caution ≥ {scoring.thresholds.caution})
-                    </div>
-                  </div>
-                  <span className={`vc-risk-badge ${scoring.riskLevel}`}>
-                    {scoring.riskLevel === 'high'
-                      ? 'HIGH RISK'
-                      : scoring.riskLevel === 'caution'
-                        ? 'CAUTION'
-                        : 'LOW RISK'}
-                  </span>
-                </div>
+              <RiskGauge
+                scoring={scoring}
+                l2aMode={analysis.l2aMode}
+                l2bLoaded={analysis.l2bLoaded}
+                timings={analysis.timings}
+                activePreset={activePreset}
+              />
 
-                <div className="vc-meta-row">
-                  <span>
-                    L2A: {analysis.l2aMode === 'onnx' ? 'ONNX Runtime Web' : 'Pure-TS Fallback (R3)'}
-                  </span>
-                  <span>
-                    L2B: {analysis.l2bLoaded ? 'MiniLM Active' : 'Unloaded (logit_L2B=0)'}
-                  </span>
-                  <span>
-                    Logits: prior={scoring.breakdown.logitPrior.toFixed(2)} | L2A=
-                    {scoring.breakdown.logitL2A.toFixed(2)} | L2B=
-                    {scoring.breakdown.logitL2B.toFixed(2)} | chain=
-                    {scoring.breakdown.logitChain.toFixed(2)}
-                  </span>
-                  <span>
-                    Timings: L1 {analysis.timings.l1Ms}ms · L2A {analysis.timings.l2aMs}ms · L2B{' '}
-                    {analysis.timings.l2bMs}ms · Total {analysis.timings.totalMs}ms
-                  </span>
-                </div>
-              </section>
+              <AttackChainDiagram chain={scoring.chain} />
 
-              {/* Attack Chain */}
-              <section className="vc-card" aria-label="Attack chain stages">
-                <h2>
-                  3. Attack Chain Progression ({scoring.chain.activeCount}/4 Active Stages)
-                </h2>
-                <div className="vc-chain-grid">
-                  {scoring.chain.stages.map((stage) => (
-                    <div
-                      key={stage.id}
-                      className={`vc-stage ${stage.active ? 'active' : ''}`}
-                    >
-                      <div className="vc-stage-head">
-                        <span>{stage.label}</span>
-                        <span className="vc-stage-conf">
-                          {Math.round(stage.confidence * 100)}%
-                        </span>
-                      </div>
-                      {stage.triggers.length > 0 ? (
-                        <ul className="vc-stage-triggers">
-                          {stage.triggers.slice(0, 3).map((tr, i) => (
-                            <li key={i}>{tr}</li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <div className="vc-stage-triggers" style={{ paddingLeft: 0 }}>
-                          No triggers fired
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </section>
+              <TacticsPanel
+                tactics={analysis.tactics}
+                l2bPenalty={scoring.uncertainty.l2bPenalty}
+              />
 
-              {/* Layer 2B 5-Dimension Psychological Tactic Vector */}
-              <section className="vc-card" aria-label="Psychological manipulation tactics">
-                <h2>4. Psychological Manipulation Tactics (Layer 2B MiniLM)</h2>
-                {analysis.tactics ? (
-                  <div className="vc-tactic-list">
-                    {TACTIC_DIMENSIONS.map((dim) => {
-                      const val = analysis.tactics![dim.key];
-                      const pct = Math.round(val * 100);
-                      return (
-                        <div key={dim.key} className="vc-tactic-row" title={dim.description}>
-                          <span>{dim.label}</span>
-                          <div className="vc-bar-track">
-                            <div
-                              className="vc-bar-fill"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                            {pct}%
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="vc-stage-conf">
-                    Layer 2B MiniLM not active for this scan (using deterministic L1 + structural L2A with logit_L2B = 0 and +{scoring.uncertainty.l2bPenalty.toFixed(1)} epistemic uncertainty margin).
-                  </div>
-                )}
-              </section>
-
-              {/* Evidence Highlights & Image Extraction */}
-              <section className="vc-card" aria-label="Forensic evidence highlights">
-                <h2>5. Forensic Evidence Highlights ({features.spans.length} cues)</h2>
-
-                {scanOutput?.imageOutcome && (
-                  <div className="vc-kv">
-                    <div>
-                      <strong>QR Payload:</strong>{' '}
-                      {scanOutput.imageOutcome.qrPayload ?? 'None detected'}{' '}
-                      ({scanOutput.imageOutcome.qrMs} ms)
-                    </div>
-                    <div>
-                      <strong>OCR Extracted Text (eng, conf {Math.round(scanOutput.imageOutcome.ocr.confidence)}%):</strong>{' '}
-                      {scanOutput.imageOutcome.ocr.text || 'None detected'}{' '}
-                      ({scanOutput.imageOutcome.ocrMs} ms)
-                    </div>
-                  </div>
-                )}
-
-                {features.debug.combinedText && (
-                  <div className="vc-xray-box">
-                    {xraySegments.map((seg, idx) =>
-                      seg.span ? (
-                        <mark
-                          key={idx}
-                          className={`vc-hl ${classifyHighlight(seg.span)}`}
-                          title={`${seg.span.category}: ${seg.span.reason}`}
-                        >
-                          {seg.text}
-                        </mark>
-                      ) : (
-                        <span key={idx}>{seg.text}</span>
-                      ),
-                    )}
-                  </div>
-                )}
-
-                {features.spans.length > 0 ? (
-                  <ul className="vc-evidence-list">
-                    {features.spans.slice(0, 14).map((span, idx) => (
-                      <li key={idx} className="vc-evidence-item">
-                        <span className="vc-tag">{span.category}</span>
-                        <code>{span.text}</code>
-                        <span style={{ color: 'var(--text-muted)' }}>
-                          {span.reason}
-                          {span.suppressed ? ' (suppressed in defensive context)' : ''}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="vc-stage-conf" style={{ marginTop: '0.5rem' }}>
-                    No malicious keywords, Unicode anomalies, or suspicious URLs detected.
-                  </div>
-                )}
-              </section>
+              <EvidencePanel
+                features={features}
+                imageOutcome={scanOutput?.imageOutcome ?? null}
+              />
             </>
           )}
         </div>
-      </div>
+      </main>
+
+      {/* Secondary Layer 4 Tools Deck: Warning Card, Adversarial Stress Test, Benchmarks */}
+      <section className="vc-tools-deck" ref={toolsRef} aria-label="Layer 4 forensic tools">
+        <div className="vc-tabs" role="tablist" aria-label="Forensic tools navigation">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'warning'}
+            className={`vc-tab-btn ${activeTab === 'warning' ? 'active' : ''}`}
+            onClick={() => setActiveTab('warning')}
+          >
+            Family Warning Card
+            {scoring && <span className="vc-tab-dot" />}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'stress'}
+            className={`vc-tab-btn ${activeTab === 'stress' ? 'active' : ''}`}
+            onClick={() => setActiveTab('stress')}
+          >
+            Adversarial Stress Test (6 Attacks)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'benchmark'}
+            className={`vc-tab-btn ${activeTab === 'benchmark' ? 'active' : ''}`}
+            onClick={() => setActiveTab('benchmark')}
+          >
+            Benchmarks &amp; Offline Proof
+          </button>
+        </div>
+
+        <div className="vc-tab-body" role="tabpanel">
+          {activeTab === 'warning' &&
+            (scoring && features ? (
+              <FamilyWarningCard
+                scoring={scoring}
+                features={features}
+                qrPayload={scanOutput?.imageOutcome?.qrPayload}
+              />
+            ) : (
+              <section className="vc-panel vc-empty-panel">
+                <h2>Family Warning Card</h2>
+                <p>
+                  Run an analysis on any preset or custom message first to generate a plain-language, jargon-free safety card you can copy or download as a local PNG for family members.
+                </p>
+              </section>
+            ))}
+
+          {activeTab === 'stress' && (
+            <StressTestPanel
+              engine={engineRef.current!}
+              sourceText={stressSourceText}
+              baselineScoring={scoring}
+              disabled={scanning || readiness.worker.l2aState !== 'ready'}
+              onInspectVariant={handleInspectStressVariant}
+            />
+          )}
+
+          {activeTab === 'benchmark' && <BenchmarkSection />}
+        </div>
+      </section>
+
+      <footer className="vc-footer">
+        <span>VeilCheck — Zero-Trust Browser-Native Scam Forensics</span>
+        <span>All models, OCR dictionaries, and warning cards run locally on your device.</span>
+      </footer>
     </div>
   );
 }
