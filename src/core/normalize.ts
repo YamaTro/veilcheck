@@ -51,18 +51,38 @@ const SPLIT_CJK_DOT_RE = new RegExp(
   'g',
 );
 
-// Leetspeak candidate tokens (ASCII word containing letters plus leet symbols/digits)
-const LEET_TOKEN_RE = /(?<![A-Za-z0-9/])[A-Za-z0-9@$!]{3,}(?![A-Za-z0-9])/g;
+// Leetspeak candidate tokens (ASCII word containing letters plus leet symbols/digits;
+// exclude trailing '!' sentence punctuation and '_' identifier/handle continuations)
+const LEET_TOKEN_RE =
+  /(?<![A-Za-z0-9_/])[A-Za-z0-9@$!]{2,}[A-Za-z0-9@$](?![A-Za-z0-9_])/g;
+
+const EMBEDDED_LEET_DIGIT_RE =
+  /[A-Za-z][013457]+[A-Za-z]|[A-Za-z]{3,}[10]$|^[013457][A-Za-z]{2,}/;
 
 function decodeLeetToken(token: string): string | null {
   if (EMAIL_RE.test(token)) {
     return null;
   }
+
+  // Exclude currency amounts (e.g. $100k, $50m) and English ordinals (e.g. 1st, 2nd, 3rd)
+  if (/^\$\d+[A-Za-z]{0,2}$/.test(token) || /^\d+(?:st|nd|rd|th)$/i.test(token)) {
+    return null;
+  }
+
+  // Exclude social/chat @handles (e.g. @fast, @support) unless the body itself contains
+  // additional leetspeak symbols or embedded digits (e.g. @cc0unt, @m@zon)
+  if (token.startsWith('@')) {
+    const handleBody = token.slice(1);
+    const bodyHasLeetSymbol = /[@$!]/.test(handleBody);
+    const bodyHasEmbeddedDigit = EMBEDDED_LEET_DIGIT_RE.test(handleBody);
+    if (!bodyHasLeetSymbol && !bodyHasEmbeddedDigit) {
+      return null;
+    }
+  }
+
   const hasLetter = /[A-Za-z]/.test(token);
   const hasLeetSymbol = /[@$!]/.test(token);
-  const hasEmbeddedDigit = /[A-Za-z][013457]+[A-Za-z]|[A-Za-z]{3,}[10]$|^[013457][A-Za-z]{2,}/.test(
-    token,
-  );
+  const hasEmbeddedDigit = EMBEDDED_LEET_DIGIT_RE.test(token);
 
   if (!hasLetter || (!hasLeetSymbol && !hasEmbeddedDigit)) {
     return null;

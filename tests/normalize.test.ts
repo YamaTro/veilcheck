@@ -101,6 +101,27 @@ describe('normalizeText (Layer 1 Unicode & De-obfuscation Forensics)', () => {
     expect(result.anomalies).toHaveLength(0);
   });
 
+  it('does not misclassify social @handles, trailing exclamation marks, currency, or ordinals as leetspeak', () => {
+    const input =
+      'Hello! Move to Telegram (@fast_cash_desk_example or @support) — ¥80,000 guaranteed! Earned $100k on the 1st day!';
+    const result = normalizeText(input);
+
+    expect(result.obfuscationCount).toBe(0);
+    expect(result.anomalies).toHaveLength(0);
+    expect(result.deobfuscatedText).toBe(input);
+  });
+
+  it('still decodes genuine leading-@ leetspeak when paired with embedded leet symbols/digits', () => {
+    const input = 'Verify your @cc0unt and @m@zon p@ssw0rd via v3r!fy!';
+    const result = normalizeText(input);
+
+    expect(result.deobfuscatedText).toContain('account');
+    expect(result.deobfuscatedText).toContain('amazon');
+    expect(result.deobfuscatedText).toContain('password');
+    expect(result.deobfuscatedText).toContain('verify!');
+    expect(result.obfuscationCount).toBe(4);
+  });
+
   it('produces zero false positives on normal Japanese prose with standard punctuation', () => {
     const input =
       'ヤマト運輸です。お荷物のお届け予定日時（明日14:00〜16:00）・配達状況は公式サイトからご確認ください！';

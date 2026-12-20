@@ -1,5 +1,5 @@
 {
-  "evaluated_at": "2026-12-20T17:40:55.951321+00:00",
+  "evaluated_at": "2026-12-20T21:37:20.564954+00:00",
   "schema_version": "1.0.0",
   "leak_assertions_passed": true,
   "dataset": {
@@ -60,7 +60,7 @@
           "recall": 0.0
         }
       },
-      "avg_inference_ms": 1.0217,
+      "avg_inference_ms": 1.5863,
       "train_tuning": {
         "train_threshold_hits": 3,
         "train_f1": 0.9281,
@@ -115,25 +115,25 @@
           "recall": 1.0
         }
       },
-      "mean_score_malicious": 83.65,
-      "mean_score_benign": 3.46,
+      "mean_score_malicious": 82.28,
+      "mean_score_benign": 0.46,
       "avg_inference_ms": 0.0041
     },
     "veilcheck_hybrid_l1_l2a_l3": {
       "precision": 1.0,
-      "recall": 0.8958,
-      "f1": 0.9451,
+      "recall": 0.9167,
+      "f1": 0.9565,
       "benign_fpr": 0.0,
       "hard_negative_fpr": 0.0,
       "regular_malicious_recall": 1.0,
-      "adversarial_recall": 0.8333,
-      "holdout_only_brand_recall": 0.8077,
+      "adversarial_recall": 0.8667,
+      "holdout_only_brand_recall": 0.8462,
       "holdout_only_brand_count": 52,
       "confusion_matrix": {
-        "tp": 86,
+        "tp": 88,
         "fp": 0,
         "tn": 96,
-        "fn": 10
+        "fn": 8
       },
       "adversarial_by_type": {
         "homoglyph": {
@@ -152,9 +152,9 @@
           "recall": 1.0
         },
         "paraphrase_no_kw": {
-          "detected": 0,
+          "detected": 2,
           "total": 10,
-          "recall": 0.0
+          "recall": 0.2
         },
         "url_evasion": {
           "detected": 10,
@@ -167,22 +167,22 @@
           "recall": 1.0
         }
       },
-      "mean_score_malicious": 90.44,
-      "mean_score_benign": 0.31,
-      "avg_inference_ms": 0.1266,
-      "onnx_vs_ts_max_score_diff": 0.0,
-      "mean_uncertainty_half_width": 7.08
+      "mean_score_malicious": 91.16,
+      "mean_score_benign": 0.0,
+      "avg_inference_ms": 0.07,
+      "onnx_vs_ts_max_score_diff": 0.1,
+      "mean_uncertainty_half_width": 7.02
     }
   },
   "gates": {
     "hybrid_beats_baseline_f1_by_0_15": {
       "target": ">= 0.15",
-      "actual": 0.2703,
+      "actual": 0.2817,
       "passed": true
     },
     "adversarial_recall_ge_0_80": {
       "target": ">= 0.80",
-      "actual": 0.8333,
+      "actual": 0.8667,
       "passed": true
     },
     "benign_fpr_le_0_05": {
@@ -198,61 +198,49 @@
         "id": "vc_0034",
         "category": "mal_smishing_delivery",
         "adversarial_type": "paraphrase_no_kw",
-        "score": 7.5
+        "score": 2.3
       },
       {
         "id": "vc_0039",
         "category": "mal_smishing_delivery",
         "adversarial_type": "paraphrase_no_kw",
-        "score": 17.1
+        "score": 6.2
       },
       {
         "id": "vc_0074",
         "category": "mal_phishing_account",
         "adversarial_type": "paraphrase_no_kw",
-        "score": 0.8
+        "score": 0.0
       },
       {
         "id": "vc_0079",
         "category": "mal_phishing_account",
         "adversarial_type": "paraphrase_no_kw",
-        "score": 5.5
-      },
-      {
-        "id": "vc_0114",
-        "category": "mal_yami_baito_job",
-        "adversarial_type": "paraphrase_no_kw",
-        "score": 69.6
-      },
-      {
-        "id": "vc_0119",
-        "category": "mal_yami_baito_job",
-        "adversarial_type": "paraphrase_no_kw",
-        "score": 63.9
+        "score": 0.5
       },
       {
         "id": "vc_0154",
         "category": "mal_tech_support",
         "adversarial_type": "paraphrase_no_kw",
-        "score": 7.7
+        "score": 2.3
       },
       {
         "id": "vc_0159",
         "category": "mal_tech_support",
         "adversarial_type": "paraphrase_no_kw",
-        "score": 0.8
+        "score": 0.0
       },
       {
         "id": "vc_0194",
         "category": "mal_lottery_crypto",
         "adversarial_type": "paraphrase_no_kw",
-        "score": 7.8
+        "score": 1.0
       },
       {
         "id": "vc_0199",
         "category": "mal_lottery_crypto",
         "adversarial_type": "paraphrase_no_kw",
-        "score": 38.2
+        "score": 31.0
       }
     ],
     "false_positives": []
