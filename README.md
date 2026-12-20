@@ -2,48 +2,243 @@
 
 **100% browser-native multimodal scam forensic engine — zero cloud calls, zero data leaves the device.**
 
-Built for ForgeHacks December 2026 (AI + Cybersecurity track). VeilCheck inspects suspicious SMS, social media DMs (including Japanese/English *yami-baito* recruitment), and malicious QR codes (Quishing) entirely inside the browser, exposing hidden obfuscation and mapping the Lure -> Isolation -> Pressure -> Harvest attack chain.
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-0ea5e9?style=flat-square)](https://yamatro.github.io/veilcheck/)
+[![Track](https://img.shields.io/badge/ForgeHacks%20Dec%202026-AI%20%2B%20Cybersecurity-2dd4a0?style=flat-square)](https://github.com/YamaTro/veilcheck)
+[![License: MIT](https://img.shields.io/badge/License-MIT-94a3b8?style=flat-square)](./LICENSE)
+
+- **Live Demo (GitHub Pages):** [https://yamatro.github.io/veilcheck/](https://yamatro.github.io/veilcheck/)
+- **Repository:** [https://github.com/YamaTro/veilcheck](https://github.com/YamaTro/veilcheck)
+- **Hackathon Track:** ForgeHacks December 2026 — **AI + Cybersecurity**
+
+VeilCheck inspects suspicious SMS messages, social media DMs (including bilingual Japanese/English *yami-baito* illegal-job recruitment), and malicious QR code notices (*Quishing*) **entirely inside your browser**. Instead of uploading private screenshots to a cloud LLM or relying on brittle keyword blocklists, VeilCheck strips obfuscation, runs dual local machine learning models inside a Web Worker, maps the **Lure → Isolation → Pressure → Harvest** attack chain with calibrated uncertainty intervals, and generates a jargon-free **Family Warning Card** PNG locally on Canvas.
 
 ---
 
-## Architecture
+## 1. Architecture (4-Layer Zero-Trust Client-Side Pipeline)
 
-VeilCheck uses a 4-layer client-side pipeline with no backend server and no external inference APIs:
+VeilCheck ships as a static frontend on GitHub Pages with **zero backend servers, zero API keys, and zero external inference calls**. All ML models, ONNX Runtime Web WASM binaries, and English OCR data (`~42.2 MB` total) are served same-origin from `public/` and executed single-threaded inside a Web Worker (no `SharedArrayBuffer` / COOP-COEP headers required).
 
-1. **Layer 1 — Deterministic Forensics (`src/core/`)**: Unicode normalization (homoglyph detection/replacement, zero-width & Bidi control removal, leetspeak/masking normalization), structural URL forensics (without external URL expansion), bilingual EN/JA stylometric & intent signals, and pure QR decoding (`jsQR`).
-2. **Layer 2 — Dual Local ML (`src/ml/`, Web Worker)**:
-   - **2A**: Calibrated Logistic Regression trained on Layer 1 structural features (single-source feature extractor `src/core/features.ts`) + 20-model Bootstrap ensemble for uncertainty intervals.
-   - **2B**: Quantized on-device sentence embeddings (`all-MiniLM-L6-v2`, served same-origin) scoring 5 psychological manipulation tactics.
-3. **Layer 3 — Attack-Chain Graph & Bayesian Log-Odds (`src/graph/`)**: Maps signals into 4 attack stages (`Lure -> Isolation -> Pressure -> Harvest`) and integrates calibrated log-odds with bounded multi-stage interaction terms.
-4. **Layer 4 — Explainable Zero-Trust UI (`src/ui/`)**: Single-screen English UI with Forensic X-Ray highlights, attack-chain diagram, tactic breakdown, live zero-network telemetry, and shareable Family Warning Card generation.
-
-## Why NOT an LLM Wrapper
-
-- **Zero Privacy Leak**: Victims often receive messages containing phone numbers, bank screens, or personal names. Sending them to a third-party cloud LLM exposes sensitive data. VeilCheck runs 100% locally.
-- **Adversarial Resilience**: Simple keyword filters fail against Cyrillic homoglyphs, zero-width characters, and leetspeak. VeilCheck's deterministic forensic layer strips and highlights obfuscation before ML scoring.
-- **Transparent & Calibrated**: Every risk score comes with highlighted evidence spans, attack-chain stages, and a bootstrap uncertainty interval—not an opaque black-box response.
-
-## Offline Verification
-
-All models, WASM runtimes, and English OCR data will be served same-origin with remote model fetching disabled (`allowRemoteModels = false`). Once loaded, switching DevTools to `Network = Offline` still completes text and QR scans with `0` outbound requests (`0 B`).
-
-## Benchmark
-
-Evaluation benchmarks (480 synthetic/masked samples including 60 zero-shot adversarial cases, comparing Keyword Baseline vs. Deterministic Only vs. VeilCheck Hybrid) will be published here once the training and evaluation pipeline is complete.
-
-> **Data Ethics**: All evaluation datasets and demo presets use strictly synthetic data (RFC 2606 reserved domains, RFC 5737 test IPs, and fictional 555 numbers) or fully masked public patterns. No real victim messages or PII are used.
-
----
-
-## Development (Session 1 — Layer 1 Forensic Core)
-
-```bash
-npm install
-npm test
-npm run build
-npm run extract-features -- --input samples.jsonl --output features.jsonl
+```text
+Input: Suspicious Text (EN / JA)  OR  Screenshot / QR Notice Image (PNG / JPEG)
+  │
+  ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Layer 1: Deterministic Forensics (src/core/, synchronous & instant)          │
+│  • Multimodal extraction: jsQR (QR payload decode) + Tesseract.js (eng OCR)  │
+│  • Unicode X-Ray: Cyrillic/Greek homoglyph normalization, zero-width & Bidi  │
+│    control detection ([ZWSP]/[BIDI]), leetspeak & dot-splitting unfolding    │
+│  • Structural URL forensics (no external fetch): Levenshtein distance vs.    │
+│    20 EN/JA brands, IP literals, Punycode, @-trick, subdomains, shorteners   │
+│  • Bilingual EN/JA stylometric & intent cues + 34-feature single-source vec  │
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        │ 34 structural features (schema 1.0.0)
+                      ┌─────────────────┴─────────────────┐
+                      ▼                                   ▼
+┌─────────────────────────────────────────┐ ┌──────────────────────────────────┐
+│ Layer 2A: Structural ML (Web Worker)    │ │ Layer 2B: Semantic Tactics       │
+│  • Calibrated L2 Logistic Regression    │ │   (Web Worker, same-origin)      │
+│    (l2a_model.onnx, 1.1 KB, opset 15)   │ │  • Xenova/all-MiniLM-L6-v2 (q8,  │
+│  • ONNX Runtime Web WASM + pure-TS      │ │    21.91 MB, allowRemoteModels=  │
+│    parity fallback (max diff = 0.0)     │ │    false) via Transformers.js v4 │
+│  • 20-model cluster-bootstrap ensemble  │ │  • Cosine similarity to 5 scam   │
+│    for 95% confidence intervals (1.96σ) │ │    manipulation tactics          │
+└────────────────────┬────────────────────┘ └────────────────┬─────────────────┘
+                     │ logit_L2A                             │ logit_L2B (0 if unloaded)
+                     └──────────────────┬────────────────────┘
+                                        ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Layer 3: Attack-Chain Graph & Bayesian Log-Odds Fusion (src/core/scoring.ts) │
+│  • 4 stages: Lure → Isolation → Pressure → Harvest                           │
+│  • Additive log-odds: logit = logit_prior + logit_L2A + logit_L2B +          │
+│    logit_chain (bounded multi-stage interaction bonus; 0 for single stage)   │
+│  • Output: score = 100 · sigmoid(logit), ±δ 95% CI, High ≥70 / Caution 40–69 │
+└───────────────────────────────────────┬──────────────────────────────────────┘
+                                        ▼
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Layer 4: Explainable Zero-Trust UI (src/ui/, React 19 + TypeScript + Vite)   │
+│  • SVG Risk Gauge, 4-Stage Attack Chain, 5-Axis Tactics Radar, Forensic X-Ray│
+│  • 8 Synthetic Presets, 6-Attack Stress Test, Holdout Benchmark Panel        │
+│  • Local Canvas Family Warning Card (1080×740 PNG) + live 0 B network proof  │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-## License
+| Layer | Module Path | Responsibility | Runtime & Asset Footprint |
+|---|---|---|---|
+| **Layer 1** | `src/core/{normalize,url,signals,qr,ocr,features}.ts` | Unicode de-obfuscation, URL structural checks, EN/JA signals, QR decoding, English OCR, single-source 34-dim feature vector | Synchronous TS + `jsQR` + same-origin `Tesseract.js` (`5.71 MB` `eng` WASM/data) |
+| **Layer 2A** | `src/ml/{l2a,worker}.ts` | Calibrated structural classifier + 20-model bootstrap variance (`1.96σ`) | `l2a_model.onnx` (`1.1 KB`) + `l2a_bootstrap.json` (`6.3 KB`) on shared ORT WASM (`13.63 MB`) |
+| **Layer 2B** | `src/ml/{tactics,worker}.ts` | 5-dimension psychological tactic embeddings (`Urgency`, `Isolation`, `Authority`, `Excessive Reward`, `Personal Info`) | Same-origin `all-MiniLM-L6-v2` q8 ONNX (`21.91 MB`) + WordPiece tokenizer (`allowRemoteModels=false`) |
+| **Layer 3** | `src/core/scoring.ts` | Bayesian log-odds fusion, 4-stage attack chain state transition graph, anti-double-counting interaction boost, uncertainty calibration | Pure TypeScript (`< 0.2 ms` per scan) |
+| **Layer 4** | `src/ui/` & `src/core/{network,warningCard,stressTest}.ts` | Explainable visual workspace, Resource Timing API `0 B` counter, 6-attack live evasion stress test, local Canvas warning card export | React 19 + Vite 6 static bundle, zero external fonts or CDNs |
 
-MIT — see [LICENSE](./LICENSE).
+---
+
+## 2. Why NOT an LLM Wrapper
+
+Scam victims—especially students and older adults—receive suspicious messages containing phone numbers, bank interfaces, order IDs, and personal names. Asking them to paste private screenshots into a third-party cloud LLM trades one security risk for another.
+
+| Capability | Cloud LLM Wrapper | Naive Keyword Filter | URL Blocklist Extension | **VeilCheck** |
+|---|---|---|---|---|
+| **Data leaves device** | Yes (cloud API) | No | Partial (lookup API) | **No (`0 B` verified via Resource Timing)** |
+| **Works 100% offline** | No | Yes | No | **Yes (text, QR, English OCR, ONNX, MiniLM)** |
+| **Defeats homoglyphs / ZWSP / leetspeak** | Inconsistent | Fails (`20%–70%` recall) | No text inspection | **Yes (`100%` holdout recall + Forensic X-Ray)** |
+| **Inspects QR codes inside screenshots** | Requires image upload | No | No | **Yes (local `jsQR` + `Tesseract.js` OCR)** |
+| **Calibrated uncertainty & attack-chain explanation** | Uncalibrated prose | Binary match | Domain match only | **Yes (`score ± δ` 95% CI + 4-stage chain + 5-axis radar)** |
+| **Single-source feature pipeline (no skew)** | N/A | N/A | N/A | **Yes (`src/core/features.ts` shared by training & browser)** |
+
+Key engineering choices that prevent common failure modes:
+- **Zero Training-Serving Skew:** `src/core/features.ts` is the sole feature extractor for both offline dataset generation/training (via Node) and live browser inference—no duplicated Python feature logic.
+- **Clean Decoupling of 2A and 2B:** Layer 2A consumes only Layer 1 structural features, while Layer 2B's 5 tactic scores join additively at Layer 3. If Layer 2B is still loading, VeilCheck still scores immediately with `logit_L2B = 0` and transparently adds a `+4.0` uncertainty margin, then auto-upgrades once MiniLM is ready.
+- **No Double-Counting:** Layer 3's attack-chain bonus applies only when 2+ stages co-occur (`0` boost for single-stage triggers), keeping log-odds calibrated.
+
+---
+
+## 3. 30-Second Offline Verification
+
+Verify VeilCheck's Zero-Trust guarantee directly in your browser in under 30 seconds:
+
+1. Open the live deployment at **[https://yamatro.github.io/veilcheck/](https://yamatro.github.io/veilcheck/)** (or a local `npm run preview` instance).
+2. Wait a few seconds until the header status strip shows **`L1+L2A ONNX`**, **`MiniLM Ready`**, **`OCR Ready (eng)`**, and **`Offline Ready`** (all models, WASM runtimes, English OCR data, and Preset 3's QR image are loaded same-origin with zero external requests).
+3. Open Browser DevTools (`F12`) → **Network** tab → change throttling from `No throttling` to **`Offline`** *(do not reload the page)*.
+4. Click **any preset**—for example **2. Yami-Baito DM**, **3. Quishing QR** (local `jsQR` + `Tesseract.js` OCR), or **4. Adversarial X-Ray**—or paste your own text / drop a local PNG.
+5. Observe that:
+   - Full analysis completes (risk gauge, 4-stage attack chain, 5-axis MiniLM radar, Forensic X-Ray, and local Canvas Family Warning Card).
+   - DevTools **Network** records **`0`** new requests.
+   - The header badge measured via `performance.getEntriesByType('resource')` reads **`Last scan network requests: 0 (0 B)`**.
+
+---
+
+## 4. Benchmark (Measured Results & Anti-Leakage Protocol)
+
+All figures below come directly from [`data/metrics.json`](./data/metrics.json), produced by `training/evaluate.py` on the strictly held-out evaluation split (`evaluated_at: 2026-12-20T17:40:55Z`).
+
+### Holdout Comparison (`N = 192`: 96 Malicious [36 Regular + 60 Zero-Shot Adversarial] / 96 Benign [80 Hard Negatives])
+
+| Method | Precision | Recall | **F1 Score** | Adversarial Recall (60) | Benign FPR (96) | Hard-Neg FPR (80) | Holdout-Only Brand Recall (52) | Avg Inference (CPU) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Keyword Baseline** *(Train-tuned cutoff `>= 3` hits)* | 0.8209 | 0.5729 | **0.6748** | 0.3833 (38.3%) | 0.1250 (12.5%) | 0.1500 (15.0%) | 0.3654 | 1.02 ms |
+| **Deterministic Only** *(Layer 1 heuristics)* | 1.0000 | 0.7917 | **0.8837** | 0.7667 (76.7%) | 0.0000 (0.0%) | 0.0000 (0.0%) | 0.6538 | 0.004 ms |
+| **VeilCheck Hybrid** *(L1 + L2A ONNX + L3, `L2B = 0`)* | **1.0000** | **0.8958** | **0.9451** | **0.8333 (83.3%)** | **0.0000 (0.0%)** | **0.0000 (0.0%)** | **0.8077** | 0.13 ms |
+
+### Acceptance Gates (`all_gates_passed: true`)
+
+| Gate | Target | Measured | Status |
+|---|---|---|---|
+| Hybrid F1 lift over Keyword Baseline | `>= +0.15` | **`+0.2703`** (`0.9451 - 0.6748`) | **PASS** |
+| Zero-Shot Adversarial Recall (`N = 60`) | `>= 0.80` | **`0.8333`** (`50 / 60`) | **PASS** |
+| Benign False Positive Rate (`N = 96`) | `<= 0.05` | **`0.0000`** (`0 / 96`) | **PASS** |
+| ONNX vs. Pure-TS fallback score parity | `< 0.2 pts` | **`0.0000 pts`** max diff | **PASS** |
+
+### Zero-Shot Adversarial Recall by Evasion Type (Holdout, `N = 60`)
+
+| Adversarial Evasion Type | Keyword Baseline | Deterministic Only (L1) | **VeilCheck Hybrid (L1+L2A+L3)** |
+|---|---:|---:|---:|
+| `homoglyph` (Cyrillic lookalikes) | 2 / 10 (20.0%) | 9 / 10 (90.0%) | **10 / 10 (100.0%)** |
+| `zero_width_bidi` (ZWSP / ZWNJ / RLO) | 6 / 10 (60.0%) | 9 / 10 (90.0%) | **10 / 10 (100.0%)** |
+| `leetspeak_mask` (`P@yP4l`, masked kanji) | 7 / 10 (70.0%) | 10 / 10 (100.0%) | **10 / 10 (100.0%)** |
+| `url_evasion` (`@`-trick, Punycode, subdomains) | 8 / 10 (80.0%) | 8 / 10 (80.0%) | **10 / 10 (100.0%)** |
+| `image_qr_ocr` (Synthetic QR + OCR payload) | 0 / 10 (0.0%) | 10 / 10 (100.0%) | **10 / 10 (100.0%)** |
+| `paraphrase_no_kw` (Keyword-free euphemisms) | 0 / 10 (0.0%) | 0 / 10 (0.0%) | **0 / 10 (0.0%)** \* |
+
+*\*Honest scope note: The offline CPU evaluation script measures Layer 1 + Layer 2A + Layer 3 with `logit_L2B = 0`. All 10 Holdout false negatives belong exclusively to `paraphrase_no_kw`, which intentionally removes all dictionary keywords to isolate the role of **Layer 2B (`all-MiniLM-L6-v2` semantic tactic embeddings)** running live in the browser. Zero false positives occurred across all 96 benign Holdout samples (including 80 Hard Negatives), with mean Holdout scores of `90.44` (malicious) vs. `0.31` (benign) and mean bootstrap uncertainty half-width `±7.08`.*
+
+### Dataset Specification & Leak Prevention
+
+- **480 strictly synthetic samples** generated deterministically (`SEED = 20261221`, [`scripts/generate-dataset.ts`](./scripts/generate-dataset.ts)): 240 malicious (6 categories: delivery smishing, account phishing, bilingual *yami-baito*, fake tech support, crypto/lottery giveaway, Quishing payloads) and 240 benign (200 = **83.3% Hard Negatives** containing legit brand names, urgent deadlines, or security advice).
+- **Template-Family Disjoint Split:** 120 independent template families (10 per category) are partitioned *before* generation into **Train (288 samples, 6 families/category, 0 adversarial)** and **Holdout (192 samples, 4 families/category, 60 zero-shot adversarial)**.
+- **Unseen Brand Holdout:** 4 of 20 monitored brands (`DHL`, `Netflix`, `Rakuten`, `FedEx`) appear *only* in Holdout malicious samples (`52` cases) to verify Levenshtein structural generalization rather than brand memorization.
+- **Fail-Closed Leak Assertions:** Both `training/train.py` and `training/evaluate.py` enforce `train_template_families ∩ holdout_template_families == ∅`, zero cross-split SHA-256 text duplicates, and zero adversarial/holdout-brand samples in Train before executing (`leak_assertions_passed: true`). Hyperparameters (`C = 0.1` via 5-fold `StratifiedGroupKFold`), Platt calibration, and 20 bootstrap models are fit exclusively inside Train.
+- **Data Safety:** All URLs use RFC 2606 reserved domains (`.example` / `.invalid`) or RFC 5737 test IPs (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`), and all phone numbers use fictional `555-01xx` ranges. No real victim messages or PII are included.
+
+---
+
+## 5. Screenshots
+
+All screenshots below were captured from the production build (`dist/`) using headless Chromium (`1280px` desktop, `2x` DPR), with screenshots 2–4 captured while Chromium's network was set to **Offline** (`Last scan network requests: 0 (0 B)`).
+
+### Top Overview & 8 Synthetic Presets
+![VeilCheck Home Overview](./docs/screenshots/01-home-overview.png)
+
+### Live Forensic Analysis — Preset 2 (Bilingual *Yami-Baito* DM, Offline)
+![VeilCheck Forensic Analysis](./docs/screenshots/02-forensic-analysis.png)
+
+### Family Warning Card (Local Canvas 1080×740 PNG Export)
+![VeilCheck Family Warning Card](./docs/screenshots/03-family-warning-card.png)
+
+### Holdout Benchmark & Acceptance Gates Panel
+![VeilCheck Benchmarks and Offline Proof](./docs/screenshots/04-benchmark-gates.png)
+
+---
+
+## 6. Usage & Reproducing Locally
+
+### Prerequisites
+- **Node.js** `>= 20` (tested on Node `24.22.1`) and `npm`
+- *(Optional, for retraining & reproducing `data/metrics.json`)* **Python 3.12+** with `numpy`, `scikit-learn`, `skl2onnx`, `onnxruntime`
+
+### Run the Web App Locally
+
+```bash
+git clone https://github.com/YamaTro/veilcheck.git
+cd veilcheck
+npm ci
+npm run dev          # Local dev server
+```
+
+### Run Tests, Typecheck, and Production Build
+
+```bash
+npm run typecheck    # tsc --noEmit
+npm test             # Vitest suite (66 unit & integration tests across 11 files)
+npm run build        # Typecheck + production Vite bundle to dist/
+npm run preview      # Serve production dist/ locally at http://localhost:4173/veilcheck/
+```
+
+### Reproduce the Dataset, Model Training, and Holdout Benchmark
+
+```bash
+# 1. Regenerate deterministic 480-sample synthetic dataset (seed 20261221)
+npm run generate-dataset
+
+# 2. Extract single-source 34-dim structural feature matrix via src/core/features.ts
+npm run extract-features -- --input data/dataset.jsonl --output data/features.jsonl
+
+# 3. Train calibrated Layer 2A ONNX + 20-model bootstrap ensemble (CPU, ~7s)
+python3 training/train.py
+
+# 4. Run fail-closed leak assertions & Holdout evaluation -> data/metrics.json
+python3 training/evaluate.py
+```
+
+---
+
+## 7. Tech Stack
+
+- **Frontend & Visualization:** React 19, TypeScript 5.7, Vite 6, plain CSS (zero external web fonts/CDNs), inline SVG (Risk Gauge, 4-stage Attack Chain, 5-axis Tactics Radar), HTML5 Canvas 2D (1080×740 Family Warning Card PNG export)
+- **Browser-Native ML & Multimodal Engines:**
+  - `onnxruntime-web` (single-threaded same-origin WASM) — executes Layer 2A `l2a_model.onnx`
+  - `@huggingface/transformers` v4 — executes same-origin quantized `Xenova/all-MiniLM-L6-v2` (q8 ONNX) inside a dedicated Web Worker
+  - `tesseract.js` v7 — same-origin English LSTM OCR (`eng.traineddata.gz`)
+  - `jsqr` — pure JavaScript QR code decoding
+- **Offline CPU Training & Evaluation Pipeline:** Python 3, `scikit-learn` (`StandardScaler`, `LogisticRegression`, `StratifiedGroupKFold`), `skl2onnx` (opset 15), `onnxruntime`
+- **Testing & Deployment:** Vitest (`66` automated tests across 11 files), GitHub Actions, GitHub Pages
+
+---
+
+## 8. Built During ForgeHacks December 2026 & Attribution
+
+- **Original Work Created During the Hackathon (from 2026-12-20 12:00 PM ET / 2026-12-21 02:00 JST onward):**
+  All VeilCheck application source code (`src/`), single-source 34-feature forensic extractor (`src/core/features.ts`), deterministic 480-sample synthetic dataset generator (`scripts/generate-dataset.ts`), Layer 2A calibrated ONNX + 20-model bootstrap training & Holdout evaluation scripts (`training/`), Layer 3 attack-chain graph & Bayesian log-odds scoring engine (`src/core/scoring.ts`), Layer 4 UI components, local Canvas Family Warning Card generator, 6-Attack Adversarial Stress Test, 8 synthetic presets, and 66-case test suite (`tests/`) were created from scratch during the official ForgeHacks December 2026 build window (verifiable via initial Git commit `9cc2c5a` at `2026-12-20 17:01:52 UTC` / `2026-12-21 02:01:52 JST`).
+- **Pre-Trained Open-Source Models & Runtimes Used:**
+  VeilCheck bundles the following pre-trained open-source models and libraries as local, same-origin execution primitives (no external API calls):
+  - [`Xenova/all-MiniLM-L6-v2`](https://huggingface.co/Xenova/all-MiniLM-L6-v2) (quantized ONNX export of `sentence-transformers/all-MiniLM-L6-v2`) — Apache-2.0
+  - [`Tesseract.js`](https://github.com/naptha/tesseract.js) & `eng.traineddata` — Apache-2.0
+  - [`jsQR`](https://github.com/cozmo/jsQR) — Apache-2.0
+  - [`@huggingface/transformers`](https://github.com/huggingface/transformers.js) — Apache-2.0
+  - [`ONNX Runtime Web`](https://github.com/microsoft/onnxruntime) — MIT
+  - [`React`](https://react.dev/) & [`Vite`](https://vite.dev/) — MIT
+
+---
+
+## 9. License
+
+This project is licensed under the **MIT License** — see [`LICENSE`](./LICENSE) for details.
