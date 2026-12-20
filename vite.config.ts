@@ -4,4 +4,10 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: '/veilcheck/',
   plugins: [react()],
+  worker: {
+    format: 'es',
+  },
+  optimizeDeps: {
+    exclude: ['onnxruntime-web', '@huggingface/transformers'],
+  },
 });
