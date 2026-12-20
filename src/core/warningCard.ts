@@ -244,29 +244,113 @@ export function formatWarningCardText(card: FamilyWarningCardData): string {
   ].join('\n');
 }
 
-function wrapCanvasText(
-  ctx: CanvasRenderingContext2D,
+export interface CanvasTextMeasurer {
+  measureText(text: string): { readonly width: number };
+}
+
+function truncateLineToWidth(
+  ctx: CanvasTextMeasurer,
+  text: string,
+  maxWidth: number,
+  ellipsis = '…',
+): string {
+  if (ctx.measureText(text).width <= maxWidth) {
+    return text;
+  }
+  const chars = Array.from(text);
+  let out = '';
+  for (const ch of chars) {
+    const candidate = out + ch;
+    if (ctx.measureText(candidate + ellipsis).width <= maxWidth) {
+      out = candidate;
+    } else {
+      break;
+    }
+  }
+  const trimmed = out.trimEnd();
+  return trimmed ? `${trimmed}${ellipsis}` : ellipsis;
+}
+
+/**
+ * Wraps English, CJK (Japanese without spaces), and mixed strings to fit `maxWidth`
+ * within `maxLines`. The final line always packs as many characters as fit before
+ * appending `ellipsis`, preventing premature single-word or empty-line truncation.
+ */
+export function wrapCanvasText(
+  ctx: CanvasTextMeasurer,
   text: string,
   maxWidth: number,
   maxLines = 3,
+  ellipsis = '…',
 ): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let current = '';
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized || maxLines <= 0) {
+    return [];
+  }
 
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      current = word;
-      if (lines.length >= maxLines - 1) break;
+  const lines: string[] = [];
+  let remaining = normalized;
+
+  for (let lineIdx = 0; lineIdx < maxLines && remaining.length > 0; lineIdx += 1) {
+    if (ctx.measureText(remaining).width <= maxWidth) {
+      lines.push(remaining);
+      remaining = '';
+      break;
     }
+
+    // Last allowed line: fill to maxWidth and append ellipsis cleanly
+    if (lineIdx === maxLines - 1) {
+      lines.push(truncateLineToWidth(ctx, remaining, maxWidth, ellipsis));
+      remaining = '';
+      break;
+    }
+
+    const chars = Array.from(remaining);
+    let fitLen = 0;
+    let buf = '';
+    for (let i = 0; i < chars.length; i += 1) {
+      const next = buf + chars[i];
+      if (ctx.measureText(next).width <= maxWidth) {
+        buf = next;
+        fitLen = i + 1;
+      } else {
+        break;
+      }
+    }
+    if (fitLen === 0) {
+      fitLen = 1;
+    }
+
+    let breakIdx = fitLen;
+    if (fitLen < chars.length && chars[fitLen] !== ' ') {
+      // Prefer breaking on the last whitespace if the word following it fits on a line
+      let lastSpace = -1;
+      for (let i = fitLen - 1; i > 0; i -= 1) {
+        if (chars[i] === ' ') {
+          lastSpace = i;
+          break;
+        }
+      }
+      if (lastSpace > 0) {
+        let nextWordEnd = chars.length;
+        for (let i = lastSpace + 1; i < chars.length; i += 1) {
+          if (chars[i] === ' ') {
+            nextWordEnd = i;
+            break;
+          }
+        }
+        const nextWord = chars.slice(lastSpace + 1, nextWordEnd).join('');
+        if (ctx.measureText(nextWord).width <= maxWidth) {
+          breakIdx = lastSpace;
+        }
+      }
+    }
+
+    const lineText = chars.slice(0, breakIdx).join('').trimEnd();
+    lines.push(lineText);
+    remaining = chars.slice(breakIdx).join('').trimStart();
   }
-  if (current && lines.length < maxLines) {
-    lines.push(current);
-  }
+
   return lines;
 }
 
@@ -449,12 +533,11 @@ export function renderWarningCardToCanvas(
   fillRoundedRect(ctx, 64, H - 104, W - 128, 54, 10);
   ctx.fillStyle = '#475569';
   ctx.font = `500 14px ${sans}`;
-  const excerptLine = wrapCanvasText(
-    ctx,
-    `Excerpt: "${card.safeExcerpt}"`,
-    W - 160,
-    1,
-  )[0];
+  const fullExcerpt = `Excerpt: "${card.safeExcerpt}"`;
+  const excerptLine =
+    ctx.measureText(fullExcerpt).width <= W - 160
+      ? fullExcerpt
+      : wrapCanvasText(ctx, `Excerpt: "${card.safeExcerpt}`, W - 160, 1, '…"')[0];
   ctx.fillText(excerptLine ?? '', 80, H - 81);
   ctx.fillStyle = '#0369A1';
   ctx.font = `700 13px ${sans}`;
