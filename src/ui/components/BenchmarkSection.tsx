@@ -8,7 +8,9 @@ function fmtPct(v: number): string {
 }
 
 function fmtF1(v: number): string {
-  return v.toFixed(3);
+  // 4 decimals so the live Evaluation tab renders exactly the values published in
+  // data/metrics.json (0.9565 / 0.6748 / 0.8837) instead of a rounded 0.957.
+  return v.toFixed(4);
 }
 
 function fmtMs(ms: number): string {
@@ -71,7 +73,7 @@ export function BenchmarkSection() {
         <div className={`vc-gate-card ${gates.hybrid_beats_baseline_f1_by_0_15.passed ? 'pass' : 'fail'}`}>
           <span className="vc-gate-label">Hybrid F1 Lift vs Baseline</span>
           <strong className="vc-gate-val">
-            +{(gates.hybrid_beats_baseline_f1_by_0_15.actual).toFixed(3)}
+            +{(gates.hybrid_beats_baseline_f1_by_0_15.actual).toFixed(4)}
           </strong>
           <span className="vc-gate-target">
             Target {gates.hybrid_beats_baseline_f1_by_0_15.target} ·{' '}

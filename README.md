@@ -99,10 +99,10 @@ The video narrates scores recorded in an earlier Chromium build. A rerun of the 
 
 | Video example | Preset | Recorded Chromium score | Current local WASM score | Recorded browser requests |
 |---|---|---:|---:|---:|
-| Bilingual Yami-Baito DM | 2 | 100.0 ±1.5 | 100.0 ±1.5 | 0 (0 B) |
-| Parcel QR and English OCR | 3 | 100.0 | 100.0 | 0 (0 B) |
-| Obfuscated message (Forensic X-Ray) | 4 | 99.9 | 100.0 | 0 (0 B) |
-| Benign delivery notice | 5 | 0.1 | 0.0 | 0 (0 B) |
+| Yami-Baito DM (JA + EN) | 2 | 100.0 ±1.5 | 100.0 ±1.5 | 0 (0 B) |
+| Quishing QR (image, QR + OCR) | 3 | 100.0 | 100.0 | 0 (0 B) |
+| Adversarial X-Ray (homoglyph + ZWSP) | 4 | 99.9 | 100.0 | 0 (0 B) |
+| Legit Notice (benign, amazon.com) | 5 | 0.1 | 0.0 | 0 (0 B) |
 
 The risk bands agree between these runs. The local harness checks scoring and image extraction. The request figures come from the recorded Chromium run after preload.
 
@@ -112,7 +112,7 @@ The DevTools and X-Ray panels in the video are illustrations. In the live app, t
 
 ## 4. Benchmark (Measured Results & Anti-Leakage Protocol)
 
-All figures below come directly from [`data/metrics.json`](./data/metrics.json), produced by `training/evaluate.py` on the strictly held-out evaluation split (`evaluated_at: 2026-12-20T21:37:20Z`).
+All figures below come directly from [`data/metrics.json`](./data/metrics.json), produced by `training/evaluate.py` on the strictly held-out evaluation split (`evaluated_at: 2026-12-20T21:37:20Z`). The live app's **Benchmarks & Offline Proof** tab imports that same file (`src/data/benchmark.ts`), so the on-screen figures cannot drift from the table below; F1 is rendered to 4 decimals (0.9565 / 0.6748 / 0.8837) and the F1-lift gate to +0.2817.
 
 ### Holdout Comparison (`N = 192`: 96 Malicious [36 Regular + 60 Zero-Shot Adversarial] / 96 Benign [80 Hard Negatives])
 
@@ -158,13 +158,17 @@ The CPU benchmark uses Layer 1 + Layer 2A ONNX + Layer 3 with MiniLM disabled. I
 
 The first three images show the app in Chromium. The forensic analysis screenshot shows the network counter after an offline scan. The benchmark still comes from the demo video and shows the results stored in `data/metrics.json`.
 
+Gallery image dimensions: `01` 2560×1720, `02` 2800×2040, `03` 2560×1704, `04` 1920×840. They are browser captures of the running app (the warning-card image is the in-app panel, whose `Download PNG Card` button exports the 1080×740 PNG).
+
 ### Top Overview & 8 Synthetic Presets
 ![VeilCheck Home Overview](./docs/screenshots/01-home-overview.png)
 
 ### Live Forensic Analysis — Preset 2 (Bilingual *Yami-Baito* DM, Offline)
+Risk gauge at 100.0 with the ±1.5 bootstrap band, the 4-stage attack chain (4/4 active), the L1/L2A/L2B/chain score breakdown, and `Last scan network requests: 0 (0 B)`.
 ![VeilCheck Forensic Analysis](./docs/screenshots/02-forensic-analysis.png)
 
-### Family Warning Card (Local Canvas 1080×740 PNG Export)
+### Family Warning Card Panel (Exports a Local 1080×740 PNG)
+Plain-language 3-point alert rendered on a local HTML5 Canvas, with the `Download PNG Card` button.
 ![VeilCheck Family Warning Card](./docs/screenshots/03-family-warning-card.png)
 
 ### Holdout Benchmark Comparison
