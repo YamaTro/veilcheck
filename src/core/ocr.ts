@@ -4,6 +4,36 @@ import type { OcrResult, RgbaImageData } from './types';
 
 export type OcrEngineState = 'idle' | 'loading' | 'ready' | 'error';
 
+const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+const MAX_IMAGE_PIXELS = 16_000_000;
+const OCR_TIMEOUT_MS = 30_000;
+
+export function validateImageBlob(blob: Blob): void {
+  if (!blob.size) {
+    throw new Error('The selected image is empty. Choose a different file.');
+  }
+  if (blob.type && !blob.type.startsWith('image/')) {
+    throw new Error('Choose a screenshot or QR image file.');
+  }
+  if (blob.size > MAX_IMAGE_BYTES) {
+    throw new Error('The image exceeds 16 MiB. Crop or resize it and try again.');
+  }
+}
+
+async function withOcrDeadline<T>(operation: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), OCR_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface ImageScanOutcome {
   readonly qrPayload: string | null;
   readonly ocr: OcrResult;
@@ -114,20 +144,30 @@ export class SameOriginOcrEngine {
     const t0 = performance.now();
     const tesseractBase = `${baseUrl.replace(/\/$/, '')}/tesseract`;
 
-    this.initPromise = createWorker('eng', OEM.LSTM_ONLY, {
+    // Tesseract reports language-load and initialization errors to its callback even
+    // when its createWorker promise remains pending.
+    let reportError!: (reason: Error) => void;
+    const initError = new Promise<never>((_, reject) => { reportError = reject; });
+    const workerPromise = createWorker('eng', OEM.LSTM_ONLY, {
       workerPath: `${tesseractBase}/worker.min.js`,
       corePath: `${tesseractBase}/tesseract-core-lstm.wasm.js`,
       langPath: tesseractBase,
       workerBlobURL: false,
       gzip: true,
       cacheMethod: 'none',
+      errorHandler: (err) => reportError(new Error(String(err))),
     });
+    this.initPromise = withOcrDeadline(
+      Promise.race([workerPromise, initError]),
+      'Local OCR initialization timed out.',
+    );
 
     try {
       this.worker = await this.initPromise;
       this.loadMs = Math.round(performance.now() - t0);
       this.state = 'ready';
     } catch (err) {
+      void workerPromise.then((worker) => worker.terminate()).catch(() => {});
       this.worker = null;
       this.initPromise = null;
       this.state = 'error';
@@ -156,7 +196,20 @@ export class SameOriginOcrEngine {
         };
       }
 
-      const result = await this.worker.recognize(imageSource);
+      const worker = this.worker;
+      const result = await withOcrDeadline(
+        worker.recognize(imageSource),
+        'Local OCR recognition timed out.',
+      ).catch((error: unknown) => {
+        if (this.worker === worker) {
+          this.worker = null;
+          this.initPromise = null;
+          this.state = 'error';
+          this.errorMessage = error instanceof Error ? error.message : String(error);
+          void worker.terminate().catch(() => {});
+        }
+        throw error;
+      });
       const text = (result.data?.text ?? '').trim();
       const confidence = Number.isFinite(result.data?.confidence)
         ? result.data.confidence
@@ -195,6 +248,7 @@ export class SameOriginOcrEngine {
 export async function decodeImageBlobToCanvas(
   blob: Blob,
 ): Promise<{ canvas: HTMLCanvasElement; rgba: RgbaImageData }> {
+  validateImageBlob(blob);
   const objectUrl = URL.createObjectURL(blob);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -208,6 +262,9 @@ export async function decodeImageBlobToCanvas(
     const height = img.naturalHeight || img.height;
     if (width <= 0 || height <= 0) {
       throw new Error('Uploaded image has zero dimensions.');
+    }
+    if (width * height > MAX_IMAGE_PIXELS) {
+      throw new Error('The image exceeds 16 megapixels. Crop or resize it and try again.');
     }
 
     const canvas = document.createElement('canvas');

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { formatLastScanNetwork, type NetworkDelta } from '../core/network';
+import { validateImageBlob } from '../core/ocr';
 import { PRESETS, type PresetSample } from '../data/presets';
 import { VeilCheckEngine, type EngineReadiness, type FullScanOutput } from '../ml/engine';
 import { AttackChainDiagram } from './components/AttackChainDiagram';
@@ -16,7 +17,13 @@ interface LastScanInput {
   readonly presetId: string | null;
 }
 
-type ToolTabId = 'warning' | 'stress' | 'benchmark';
+const TOOL_TABS = [
+  { id: 'warning', label: 'Family Warning Card' },
+  { id: 'stress', label: 'Adversarial Stress Test (6 Attacks)' },
+  { id: 'benchmark', label: 'Benchmarks & Offline Proof' },
+] as const;
+
+type ToolTabId = (typeof TOOL_TABS)[number]['id'];
 
 export function App() {
   const engineRef = useRef<VeilCheckEngine | null>(null);
@@ -43,7 +50,7 @@ export function App() {
 
   const lastInputRef = useRef<LastScanInput | null>(null);
   const scanInProgressRef = useRef(false);
-  const toolsRef = useRef<HTMLElement | null>(null);
+  const toolTabsRef = useRef<Partial<Record<ToolTabId, HTMLButtonElement | null>>>({});
   const resultsTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -92,6 +99,14 @@ export function App() {
     setSelectedFile(null);
     setSelectedFileName('');
     setPreviewUrl(null);
+  }
+
+  function invalidateScan() {
+    lastInputRef.current = null;
+    setActivePresetId(null);
+    setScanOutput(null);
+    setScanError(null);
+    setLastNetworkDelta(null);
   }
 
   async function runScan(
@@ -158,29 +173,56 @@ export function App() {
 
   function jumpToToolTab(tab: ToolTabId) {
     setActiveTab(tab);
-    toolsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    toolTabsRef.current[tab]?.focus();
+  }
+
+  function handleToolTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const last = TOOL_TABS.length - 1;
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft':
+        next = index === 0 ? last : index - 1;
+        break;
+      case 'ArrowRight':
+        next = index === last ? 0 : index + 1;
+        break;
+      case 'Home':
+        next = 0;
+        break;
+      case 'End':
+        next = last;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    jumpToToolTab(TOOL_TABS[next].id);
+  }
+
+  function selectImage(file: File) {
+    if (scanInProgressRef.current) return;
+    try {
+      validateImageBlob(file);
+      invalidateScan();
+      attachImageBlob(file, file.name);
+    } catch (err) {
+      setScanError(err instanceof Error ? err.message : 'The selected image could not be opened.');
+    }
   }
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (file) {
-      lastInputRef.current = null;
-      setActivePresetId(null);
-      attachImageBlob(file, file.name);
+      selectImage(file);
     }
   }
 
   function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setIsDragging(false);
-    if (scanInProgressRef.current) return;
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      lastInputRef.current = null;
-      setActivePresetId(null);
-      attachImageBlob(file, file.name);
-    }
+    if (file) selectImage(file);
   }
 
   const analysis = scanOutput?.analysis ?? null;
@@ -263,7 +305,9 @@ export function App() {
               ? `MiniLM Ready (${readiness.worker.l2bLoadMs} ms)`
               : readiness.worker.l2bState === 'fallback'
                 ? 'Fast Forensic Fallback'
-                : 'MiniLM Loading...'}
+                : readiness.worker.l2aState === 'error'
+                  ? 'MiniLM Unavailable'
+                  : 'MiniLM Loading...'}
           </span>
 
           <span className={`vc-pill ${ocrPillClass}`}>
@@ -293,7 +337,7 @@ export function App() {
           <div>
             <h2>Sample Scenarios (8 Synthetic Presets)</h2>
             <p>
-              Click any scenario to run a live local scan — synthetic domains (.example / .invalid), RFC 5737 test IPs, and 555 numbers only.
+              Choose a synthetic scenario to run a local scan. VeilCheck inspects URL text without opening the destination.
             </p>
           </div>
           <span className="vc-presets-hint">1-click local analysis</span>
@@ -344,8 +388,7 @@ export function App() {
             value={textInput}
             disabled={scanning}
             onChange={(e) => {
-              lastInputRef.current = null;
-              setActivePresetId(null);
+              invalidateScan();
               setTextInput(e.target.value);
             }}
             aria-label="Suspicious message text"
@@ -389,7 +432,7 @@ export function App() {
                   className="vc-btn-ghost"
                   disabled={scanning}
                   onClick={() => {
-                    lastInputRef.current = null;
+                    invalidateScan();
                     clearImage();
                   }}
                 >
@@ -419,18 +462,21 @@ export function App() {
               onClick={() => {
                 setTextInput('');
                 clearImage();
-                setScanOutput(null);
-                setScanError(null);
-                setLastNetworkDelta(null);
-                setActivePresetId(null);
-                lastInputRef.current = null;
+                invalidateScan();
               }}
             >
               Clear
             </button>
           </div>
 
-          {readiness.worker.l2bState === 'loading' && (
+          {readiness.worker.l2aState === 'error' && !scanError && (
+            <div className="vc-banner err" role="alert">
+              {readiness.worker.l2aFallbackReason || 'The local ML worker is unavailable.'}{' '}
+              Reload the page to retry.
+            </div>
+          )}
+
+          {readiness.worker.l2aState === 'ready' && readiness.worker.l2bState === 'loading' && (
             <div className="vc-banner">
               Loading local tactic model (<code>all-MiniLM-L6-v2</code>)... Fast Forensic mode (L1+L2A) is ready now and will automatically refresh scores once MiniLM finishes loading.
             </div>
@@ -469,7 +515,10 @@ export function App() {
         </section>
 
         {/* Right column: Forensic Analysis Results */}
-        <div className="vc-results-col">
+        <div className="vc-results-col" aria-busy={scanning}>
+          <span className="vc-sr-only" role="status">
+            {scoring && `Scan complete. ${scoring.riskLevel} risk, ${scoring.score.toFixed(1)} out of 100.`}
+          </span>
           {!scoring || !features || !analysis ? (
             <section className="vc-panel vc-empty-panel">
               <h2>Ready for Zero-Trust Inspection</h2>
@@ -518,67 +567,67 @@ export function App() {
       </main>
 
       {/* Secondary Layer 4 Tools Deck: Warning Card, Adversarial Stress Test, Benchmarks */}
-      <section className="vc-tools-deck" ref={toolsRef} aria-label="Layer 4 forensic tools">
+      <section className="vc-tools-deck" aria-label="Layer 4 forensic tools">
         <div className="vc-tabs" role="tablist" aria-label="Forensic tools navigation">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'warning'}
-            className={`vc-tab-btn ${activeTab === 'warning' ? 'active' : ''}`}
-            onClick={() => setActiveTab('warning')}
-          >
-            Family Warning Card
-            {scoring && <span className="vc-tab-dot" />}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'stress'}
-            className={`vc-tab-btn ${activeTab === 'stress' ? 'active' : ''}`}
-            onClick={() => setActiveTab('stress')}
-          >
-            Adversarial Stress Test (6 Attacks)
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'benchmark'}
-            className={`vc-tab-btn ${activeTab === 'benchmark' ? 'active' : ''}`}
-            onClick={() => setActiveTab('benchmark')}
-          >
-            Benchmarks &amp; Offline Proof
-          </button>
+          {TOOL_TABS.map(({ id, label }, index) => (
+            <button
+              key={id}
+              id={`vc-tool-tab-${id}`}
+              ref={(el) => { toolTabsRef.current[id] = el; }}
+              type="button"
+              role="tab"
+              aria-controls={`vc-tool-panel-${id}`}
+              aria-selected={activeTab === id}
+              tabIndex={activeTab === id ? 0 : -1}
+              className={`vc-tab-btn ${activeTab === id ? 'active' : ''}`}
+              onClick={() => setActiveTab(id)}
+              onKeyDown={(event) => handleToolTabKeyDown(event, index)}
+            >
+              {label}
+              {id === 'warning' && scoring && <span className="vc-tab-dot" />}
+            </button>
+          ))}
         </div>
 
-        <div className="vc-tab-body" role="tabpanel">
-          {activeTab === 'warning' &&
-            (scoring && features ? (
-              <FamilyWarningCard
-                scoring={scoring}
-                features={features}
-                qrPayload={scanOutput?.imageOutcome?.qrPayload}
+        {TOOL_TABS.map(({ id }) => (
+          <div
+            key={id}
+            id={`vc-tool-panel-${id}`}
+            className="vc-tab-body"
+            role="tabpanel"
+            aria-labelledby={`vc-tool-tab-${id}`}
+            tabIndex={0}
+            hidden={activeTab !== id}
+          >
+            {activeTab === id && id === 'warning' &&
+              (scoring && features ? (
+                <FamilyWarningCard
+                  scoring={scoring}
+                  features={features}
+                  qrPayload={scanOutput?.imageOutcome?.qrPayload}
+                />
+              ) : (
+                <section className="vc-panel vc-empty-panel">
+                  <h2>Family Warning Card</h2>
+                  <p>
+                    Run an analysis on any preset or custom message first to generate a plain-language, jargon-free safety card you can copy or download as a local PNG for family members.
+                  </p>
+                </section>
+              ))}
+
+            {activeTab === id && id === 'stress' && (
+              <StressTestPanel
+                engine={engineRef.current!}
+                sourceText={stressSourceText}
+                baselineScoring={scoring}
+                disabled={scanning || readiness.worker.l2aState !== 'ready'}
+                onInspectVariant={handleInspectStressVariant}
               />
-            ) : (
-              <section className="vc-panel vc-empty-panel">
-                <h2>Family Warning Card</h2>
-                <p>
-                  Run an analysis on any preset or custom message first to generate a plain-language, jargon-free safety card you can copy or download as a local PNG for family members.
-                </p>
-              </section>
-            ))}
+            )}
 
-          {activeTab === 'stress' && (
-            <StressTestPanel
-              engine={engineRef.current!}
-              sourceText={stressSourceText}
-              baselineScoring={scoring}
-              disabled={scanning || readiness.worker.l2aState !== 'ready'}
-              onInspectVariant={handleInspectStressVariant}
-            />
-          )}
-
-          {activeTab === 'benchmark' && <BenchmarkSection />}
-        </div>
+            {activeTab === id && id === 'benchmark' && <BenchmarkSection />}
+          </div>
+        ))}
       </section>
 
       <footer className="vc-footer">

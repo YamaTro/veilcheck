@@ -383,14 +383,14 @@ function fillRoundedRect(
 export function renderWarningCardToCanvas(
   card: FamilyWarningCardData,
   canvas: HTMLCanvasElement,
-): void {
+): boolean {
   const W = 1080;
   const H = 740;
   canvas.width = W;
   canvas.height = H;
 
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return false;
 
   const palette =
     card.riskLevel === 'high'
@@ -542,4 +542,5 @@ export function renderWarningCardToCanvas(
   ctx.fillStyle = '#0369A1';
   ctx.font = `700 13px ${sans}`;
   ctx.fillText(card.privacyStamp, 80, H - 60);
+  return true;
 }

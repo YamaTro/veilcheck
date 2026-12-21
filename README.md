@@ -104,9 +104,11 @@ The video narrates scores recorded in an earlier Chromium build. A rerun of the 
 | Adversarial X-Ray (homoglyph + ZWSP) | 4 | 99.9 | 100.0 | 0 (0 B) |
 | Legit Notice (benign, amazon.com) | 5 | 0.1 | 0.0 | 0 (0 B) |
 
-The risk bands agree between these runs. The local harness checks scoring and image extraction. The request figures come from the recorded Chromium run after preload.
+The risk levels agree between these runs. The local harness checks scoring and image extraction. The request figures come from the recorded Chromium run after preload.
 
 The DevTools and X-Ray panels in the video are illustrations. In the live app, the header counter uses the page's Resource Timing entries recorded during the scan. DevTools can independently monitor browser requests.
+
+Custom scans accept up to 50,000 characters of combined message, QR, and OCR text. Image files can be up to 16 MiB and 16 megapixels. Crop large images or scan long messages in smaller sections.
 
 ---
 
@@ -159,9 +161,10 @@ The CPU benchmark uses Layer 1 + Layer 2A ONNX + Layer 3 with MiniLM disabled. I
 
 The first three images show the app in Chromium. The forensic analysis screenshot shows the network counter after an offline scan. The benchmark still comes from the demo video and shows the results stored in `data/metrics.json`.
 
-Gallery image dimensions: `01` 2560×1720, `02` 2800×2040, `03` 2560×1704, `04` 1920×840. They are browser captures of the running app (the warning-card image is the in-app panel, whose `Download PNG Card` button exports the 1080×740 PNG).
+Gallery image dimensions are `01` 2560×1720, `02` 2800×2040, `03` 2560×1704, and `04` 1920×840. The separate `00` submission thumbnail is a 1200×800 graphic that rounds F1 to `0.957` and the lift to `+0.282`.
 
 ### Top Overview & 8 Synthetic Presets
+The readiness indicators show `L1+L2A ONNX`, `MiniLM Ready`, `OCR Ready (eng)`, and `Offline Ready`, with `Last scan network requests: 0 (0 B)`.
 ![VeilCheck Home Overview](./docs/screenshots/01-home-overview.png)
 
 ### Live Forensic Analysis — Preset 2 (Bilingual *Yami-Baito* DM, Offline)
@@ -173,6 +176,7 @@ Plain-language 3-point alert rendered on a local HTML5 Canvas, with the `Downloa
 ![VeilCheck Family Warning Card](./docs/screenshots/03-family-warning-card.png)
 
 ### Holdout Benchmark Comparison
+The video still shows Hybrid F1 of 0.9565, adversarial recall of 86.7%, and benign FPR of 0.0% on the 192-case holdout.
 ![Holdout benchmark comparing F1, adversarial recall, and benign false positive rate](./docs/screenshots/04-benchmark-gates.png)
 
 ---
@@ -196,7 +200,7 @@ npm run dev          # Local dev server
 
 ```bash
 npm run typecheck    # tsc --noEmit
-npm test             # Vitest suite (73 unit & integration tests across 11 files)
+npm test             # Vitest suite (81 unit & integration tests across 12 files)
 npm run build        # Typecheck + production Vite bundle to dist/
 npm run preview      # Serve production dist/ locally at http://localhost:4173/veilcheck/
 ```
@@ -228,14 +232,14 @@ npm run eval         # runs: python3 training/evaluate.py
   - `tesseract.js` v7 — same-origin English LSTM OCR (`eng.traineddata.gz`)
   - `jsqr` — pure JavaScript QR code decoding
 - **Offline CPU Training & Evaluation Pipeline:** Python 3, `scikit-learn` (`StandardScaler`, `LogisticRegression`, `StratifiedGroupKFold`), `skl2onnx` (opset 15), `onnxruntime`
-- **Testing & Deployment:** Vitest (`73` automated tests across 11 files), GitHub Actions, GitHub Pages
+- **Testing & Deployment:** Vitest (81 automated tests across 12 files), GitHub Actions, GitHub Pages
 
 ---
 
 ## 8. Built During ForgeHacks December 2026 & Attribution
 
 - **Original Work Created During the Hackathon (from 2026-12-20 12:00 PM ET / 2026-12-21 02:00 JST onward):**
-  All VeilCheck application source code (`src/`), single-source 34-feature forensic extractor (`src/core/features.ts`), deterministic 480-sample synthetic dataset generator (`scripts/generate-dataset.ts`), Layer 2A calibrated ONNX + 20-model bootstrap training & Holdout evaluation scripts (`training/`), Layer 3 attack-chain graph & Bayesian log-odds scoring engine (`src/core/scoring.ts`), Layer 4 UI components, local Canvas Family Warning Card generator, 6-Attack Adversarial Stress Test, 8 synthetic presets, and 73-case test suite (`tests/`) were created from scratch during the official ForgeHacks December 2026 build window (verifiable via initial Git commit `9cc2c5a` at `2026-12-20 17:01:52 UTC` / `2026-12-21 02:01:52 JST`).
+  All VeilCheck application source code (`src/`), single-source 34-feature forensic extractor (`src/core/features.ts`), deterministic 480-sample synthetic dataset generator (`scripts/generate-dataset.ts`), Layer 2A calibrated ONNX + 20-model bootstrap training & Holdout evaluation scripts (`training/`), Layer 3 attack-chain graph & Bayesian log-odds scoring engine (`src/core/scoring.ts`), Layer 4 UI components, local Canvas Family Warning Card generator, 6-Attack Adversarial Stress Test, 8 synthetic presets, and automated test suite (`tests/`) were created from scratch during the official ForgeHacks December 2026 build window (verifiable via initial Git commit `9cc2c5a` at `2026-12-20 17:01:52 UTC` / `2026-12-21 02:01:52 JST`).
 - **Pre-Trained Open-Source Models & Runtimes Used:**
   VeilCheck bundles the following pre-trained open-source models and libraries as local, same-origin execution primitives (no external API calls):
   - [`Xenova/all-MiniLM-L6-v2`](https://huggingface.co/Xenova/all-MiniLM-L6-v2) (quantized ONNX export of `sentence-transformers/all-MiniLM-L6-v2`) — Apache-2.0

@@ -22,6 +22,7 @@ export function FamilyWarningCard({
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
   const [showPlainText, setShowPlainText] = useState(false);
+  const [pngAvailable, setPngAvailable] = useState(false);
 
   const card = useMemo(
     () => buildFamilyWarningCard({ scoring, features, qrPayload }),
@@ -31,9 +32,8 @@ export function FamilyWarningCard({
   const plainText = useMemo(() => formatWarningCardText(card), [card]);
 
   useEffect(() => {
-    if (canvasRef.current) {
-      renderWarningCardToCanvas(card, canvasRef.current);
-    }
+    const canvas = canvasRef.current;
+    setPngAvailable(canvas ? renderWarningCardToCanvas(card, canvas) : false);
     setCopyStatus('idle');
     setDownloadStatus(null);
   }, [card]);
@@ -49,13 +49,19 @@ export function FamilyWarningCard({
         ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
+        const focused = document.activeElement;
+        try {
+          if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
+        } finally {
+          ta.remove();
+          if (focused instanceof HTMLElement) focused.focus();
+        }
       }
       setCopyStatus('copied');
       window.setTimeout(() => setCopyStatus('idle'), 2600);
     } catch {
       setCopyStatus('error');
+      setShowPlainText(true);
     }
   }
 
@@ -63,7 +69,12 @@ export function FamilyWarningCard({
     const canvas = canvasRef.current;
     if (!canvas) return;
     canvas.toBlob((blob) => {
-      if (!blob) return;
+      if (!blob) {
+        setDownloadStatus('The PNG export failed. Download the plain-text warning instead.');
+        setPngAvailable(false);
+        setShowPlainText(true);
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -107,6 +118,7 @@ export function FamilyWarningCard({
         <button
           type="button"
           className="vc-btn-primary"
+          disabled={!pngAvailable}
           onClick={handleDownloadPng}
         >
           Download PNG Card
@@ -129,13 +141,17 @@ export function FamilyWarningCard({
         >
           Download .txt
         </button>
-        <button
-          type="button"
-          className="vc-btn-ghost"
-          onClick={() => setShowPlainText((v) => !v)}
-        >
-          {showPlainText ? 'Hide Plain Text' : 'Show Plain Text'}
-        </button>
+        {pngAvailable && (
+          <button
+            type="button"
+            className="vc-btn-ghost"
+            aria-expanded={showPlainText}
+            aria-controls="vc-warning-plain-text"
+            onClick={() => setShowPlainText((v) => !v)}
+          >
+            {showPlainText ? 'Hide Plain Text' : 'Show Plain Text'}
+          </button>
+        )}
       </div>
 
       {downloadStatus && (
@@ -144,7 +160,7 @@ export function FamilyWarningCard({
         </div>
       )}
 
-      <div className="vc-canvas-frame">
+      <div className="vc-canvas-frame" hidden={!pngAvailable}>
         <canvas
           ref={canvasRef}
           className="vc-warning-canvas"
@@ -152,11 +168,14 @@ export function FamilyWarningCard({
         />
       </div>
 
-      {showPlainText && (
-        <pre className="vc-warning-pre" aria-label="Shareable plain text warning">
-          {plainText}
-        </pre>
-      )}
+      <pre
+        id="vc-warning-plain-text"
+        className="vc-warning-pre"
+        aria-label="Shareable plain text warning"
+        hidden={pngAvailable && !showPlainText}
+      >
+        {plainText}
+      </pre>
     </section>
   );
 }
