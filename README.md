@@ -10,13 +10,13 @@
 - **Repository:** [https://github.com/YamaTro/veilcheck](https://github.com/YamaTro/veilcheck)
 - **Hackathon Track:** ForgeHacks December 2026 — **AI + Cybersecurity**
 
-VeilCheck inspects suspicious SMS messages, social media DMs (including bilingual Japanese/English *yami-baito* illegal-job recruitment), and malicious QR code notices (*Quishing*) **entirely inside your browser**. Instead of uploading private screenshots to a cloud LLM or relying on brittle keyword blocklists, VeilCheck strips obfuscation, runs dual local machine learning models inside a Web Worker, maps the **Lure → Isolation → Pressure → Harvest** attack chain with calibrated uncertainty intervals, and generates a jargon-free **Family Warning Card** PNG locally on Canvas.
+VeilCheck inspects suspicious SMS messages, social media DMs (including bilingual Japanese/English *yami-baito* illegal-job recruitment), and malicious QR code notices (*Quishing*) **entirely inside your browser**. Instead of uploading private screenshots to a cloud LLM or relying on brittle keyword blocklists, VeilCheck strips obfuscation, runs dual local machine learning models inside a Web Worker, maps the **Lure → Isolation → Pressure → Harvest** attack chain with bootstrap uncertainty bands, and generates a jargon-free **Family Warning Card** PNG locally on Canvas.
 
 ---
 
 ## 1. Architecture (4-Layer Zero-Trust Client-Side Pipeline)
 
-VeilCheck ships as a static frontend on GitHub Pages with **zero backend servers, zero API keys, and zero external inference calls**. All ML models, ONNX Runtime Web WASM binaries, and English OCR data (`~42.2 MB` total) are served same-origin from `public/` and executed single-threaded inside a Web Worker (no `SharedArrayBuffer` / COOP-COEP headers required). After the first visit, assets load directly from the browser cache; even during the initial ~2.4 s MiniLM warmup, Layer 1 + 2A return an immediate `< 15 ms` score and automatically upgrade once MiniLM is ready.
+VeilCheck ships as a static frontend on GitHub Pages with **zero backend servers, zero API keys, and zero external inference calls**. All ML models, ONNX Runtime Web WASM binaries, and English OCR data (`~42.2 MB` total) are served same-origin from `public/` and executed single-threaded inside a Web Worker (no `SharedArrayBuffer` / COOP-COEP headers required). Start online and keep the page open after the assets preload. Once the structural model is ready, scans can run while MiniLM initializes.
 
 ```text
 Input: Suspicious Text (EN / JA)  OR  Screenshot / QR Notice Image (PNG / JPEG)
@@ -41,7 +41,7 @@ Input: Suspicious Text (EN / JA)  OR  Screenshot / QR Notice Image (PNG / JPEG)
 │  • ONNX Runtime Web WASM + pure-TS      │ │    21.91 MB, allowRemoteModels=  │
 │    parity fallback (max diff ≤ 0.1 pts) │ │    false) via Transformers.js v4 │
 │  • 20-model cluster-bootstrap ensemble  │ │  • Cosine similarity to 5 scam   │
-│    for 95% confidence intervals (1.96σ) │ │    manipulation tactics          │
+│    for the score uncertainty band │ │    manipulation tactics          │
 └────────────────────┬────────────────────┘ └────────────────┬─────────────────┘
                      │ logit_L2A                             │ logit_L2B (0 if unloaded)
                      └──────────────────┬────────────────────┘
@@ -51,7 +51,7 @@ Input: Suspicious Text (EN / JA)  OR  Screenshot / QR Notice Image (PNG / JPEG)
 │  • 4 stages: Lure → Isolation → Pressure → Harvest                           │
 │  • Additive log-odds: logit = logit_prior + logit_L2A + logit_L2B +          │
 │    logit_chain (bounded multi-stage interaction bonus; 0 for single stage)   │
-│  • Output: score = 100 · sigmoid(logit), ±δ 95% CI, High ≥70 / Caution 40–69 │
+│  • Output: score = 100 · sigmoid(logit), ±δ score band, High ≥70 / Caution 40–69 │
 └───────────────────────────────────────┬──────────────────────────────────────┘
                                         ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -67,43 +67,46 @@ Input: Suspicious Text (EN / JA)  OR  Screenshot / QR Notice Image (PNG / JPEG)
 | **Layer 1** | `src/core/{normalize,url,signals,qr,ocr,features}.ts` | Unicode de-obfuscation, URL structural checks, EN/JA signals, QR decoding, English OCR, single-source 34-dim feature vector | Synchronous TS + `jsQR` + same-origin `Tesseract.js` (`5.71 MB` `eng` WASM/data) |
 | **Layer 2A** | `src/ml/{l2a,worker}.ts` | Calibrated structural classifier + 20-model bootstrap variance (`1.96σ`) | `l2a_model.onnx` (`1.1 KB`) + `l2a_bootstrap.json` (`6.3 KB`) on shared ORT WASM (`13.63 MB`) |
 | **Layer 2B** | `src/ml/{tactics,worker}.ts` | 5-dimension psychological tactic embeddings (`Urgency`, `Isolation`, `Authority`, `Excessive Reward`, `Personal Info`) | Same-origin `all-MiniLM-L6-v2` q8 ONNX (`21.91 MB`) + WordPiece tokenizer (`allowRemoteModels=false`) |
-| **Layer 3** | `src/core/scoring.ts` | Bayesian log-odds fusion, 4-stage attack chain state transition graph, anti-double-counting interaction boost, uncertainty calibration | Pure TypeScript (`< 0.2 ms` per scan) |
+| **Layer 3** | `src/core/scoring.ts` | Bayesian log-odds fusion, 4-stage attack chain state transition graph, anti-double-counting interaction boost, bootstrap uncertainty | Pure TypeScript (`< 0.2 ms` per scan) |
 | **Layer 4** | `src/ui/` & `src/core/{network,warningCard,stressTest}.ts` | Explainable visual workspace, Resource Timing API `0 B` counter, 6-attack live evasion stress test, local Canvas warning card export | React 19 + Vite 6 static bundle, zero external fonts or CDNs |
 
 ---
 
-## 2. Why NOT an LLM Wrapper
+## 2. Local Scoring and Explanations
 
-Scam victims—especially students and older adults—receive suspicious messages containing phone numbers, bank interfaces, order IDs, and personal names. Asking them to paste private screenshots into a third-party cloud LLM trades one security risk for another.
+Scans use the local structural model and display the evidence that contributed to the risk score. MiniLM adds manipulation-tactic scores once ready. The warning card is rendered locally for the user to export.
 
-| Capability | Cloud LLM Wrapper | Naive Keyword Filter | URL Blocklist Extension | **VeilCheck** |
-|---|---|---|---|---|
-| **Data leaves device** | Yes (cloud API) | No | Partial (lookup API) | **No (`0 B` verified via Resource Timing)** |
-| **Works 100% offline** | No | Yes | No | **Yes (text, QR, English OCR, ONNX, MiniLM)** |
-| **Defeats homoglyphs / ZWSP / leetspeak** | Inconsistent | Fails (`20%–70%` recall) | No text inspection | **Yes (`100%` holdout recall + Forensic X-Ray)** |
-| **Inspects QR codes inside screenshots** | Requires image upload | No | No | **Yes (local `jsQR` + `Tesseract.js` OCR)** |
-| **Calibrated uncertainty & attack-chain explanation** | Uncalibrated prose | Binary match | Domain match only | **Yes (`score ± δ` 95% CI + 4-stage chain + 5-axis radar)** |
-| **Single-source feature pipeline (no skew)** | N/A | N/A | N/A | **Yes (`src/core/features.ts` shared by training & browser)** |
-
-Key engineering choices that prevent common failure modes:
 - **Zero Training-Serving Skew:** `src/core/features.ts` is the sole feature extractor for both offline dataset generation/training (via Node) and live browser inference—no duplicated Python feature logic.
 - **Clean Decoupling of 2A and 2B:** Layer 2A consumes only Layer 1 structural features, while Layer 2B's 5 tactic scores join additively at Layer 3. If Layer 2B is still loading, VeilCheck still scores immediately with `logit_L2B = 0` and transparently adds a `+4.0` uncertainty margin, then auto-upgrades once MiniLM is ready.
-- **No Double-Counting:** Layer 3's attack-chain bonus applies only when 2+ stages co-occur (`0` boost for single-stage triggers), keeping log-odds calibrated.
+- **No Double-Counting:** Layer 3's attack-chain bonus applies only when 2+ stages co-occur (`0` boost for single-stage triggers), limiting the effect of overlapping signals.
 
 ---
 
-## 3. 30-Second Offline Verification
+## 3. Verify Offline Scans After Preload
 
-Verify VeilCheck's Zero-Trust guarantee directly in your browser in under 30 seconds:
+Start online and wait for the local models and assets to load before switching Chrome DevTools to Offline.
 
 1. Open the live deployment at **[https://yamatro.github.io/veilcheck/](https://yamatro.github.io/veilcheck/)** (or a local `npm run preview` instance).
-2. Wait a few seconds until the header status strip shows **`L1+L2A ONNX`**, **`MiniLM Ready`**, **`OCR Ready (eng)`**, and **`Offline Ready`** (all models, WASM runtimes, English OCR data, and Preset 3's QR image are loaded same-origin with zero external requests).
+2. Wait until the header status strip shows **`L1+L2A ONNX`**, **`MiniLM Ready`**, **`OCR Ready (eng)`**, and **`Offline Ready`** (all models, WASM runtimes, English OCR data, and Preset 3's QR image are loaded same-origin with zero external requests).
 3. Open Browser DevTools (`F12`) → **Network** tab → change throttling from `No throttling` to **`Offline`** *(do not reload the page)*.
 4. Click **any preset**—for example **2. Yami-Baito DM**, **3. Quishing QR** (local `jsQR` + `Tesseract.js` OCR), or **4. Adversarial X-Ray**—or paste your own text / drop a local PNG.
-5. Observe that:
+5. Check the result and both browser measurements.
    - Full analysis completes (risk gauge, 4-stage attack chain, 5-axis MiniLM radar, Forensic X-Ray, and local Canvas Family Warning Card).
    - DevTools **Network** records **`0`** new requests.
    - The header badge measured via `performance.getEntriesByType('resource')` reads **`Last scan network requests: 0 (0 B)`**.
+
+The video narrates scores recorded in an earlier Chromium build. A rerun of the current scoring pipeline uses ONNX, MiniLM WASM, and the bundled QR and OCR assets in a local Node harness. The columns show scores out of 100.
+
+| Video example | Preset | Recorded Chromium score | Current local WASM score | Recorded browser requests |
+|---|---|---:|---:|---:|
+| Bilingual Yami-Baito DM | 2 | 100.0 ±1.5 | 100.0 ±1.5 | 0 (0 B) |
+| Parcel QR and English OCR | 3 | 100.0 | 100.0 | 0 (0 B) |
+| Obfuscated message (Forensic X-Ray) | 4 | 99.9 | 100.0 | 0 (0 B) |
+| Benign delivery notice | 5 | 0.1 | 0.0 | 0 (0 B) |
+
+The risk bands agree between these runs. The local harness checks scoring and image extraction. The request figures come from the recorded Chromium run after preload.
+
+The DevTools and X-Ray panels in the video are illustrations. In the live app, the header counter uses the page's Resource Timing entries recorded during the scan. DevTools can independently monitor browser requests.
 
 ---
 
@@ -128,7 +131,7 @@ All figures below come directly from [`data/metrics.json`](./data/metrics.json),
 | Benign False Positive Rate (`N = 96`) | `<= 0.05` | **`0.0000`** (`0 / 96`) | **PASS** |
 | ONNX vs. Pure-TS fallback score parity | `< 0.2 pts` | **`0.1000 pts`** max diff | **PASS** |
 
-### Zero-Shot Adversarial Recall by Evasion Type (Holdout, `N = 60`)
+### Adversarial Recall by Type (Holdout, `N = 60`)
 
 | Adversarial Evasion Type | Keyword Baseline | Deterministic Only (L1) | **VeilCheck Hybrid (L1+L2A+L3)** |
 |---|---:|---:|---:|
@@ -139,7 +142,7 @@ All figures below come directly from [`data/metrics.json`](./data/metrics.json),
 | `image_qr_ocr` (Synthetic QR + OCR payload) | 0 / 10 (0.0%) | 10 / 10 (100.0%) | **10 / 10 (100.0%)** |
 | `paraphrase_no_kw` (Keyword-free euphemisms) | 0 / 10 (0.0%) | 0 / 10 (0.0%) | **2 / 10 (20.0%)** \* |
 
-*\*Honest scope note: The offline CPU evaluation script measures Layer 1 + Layer 2A + Layer 3 with `logit_L2B = 0`. All 8 remaining Holdout false negatives belong exclusively to `paraphrase_no_kw`, which intentionally removes all dictionary keywords to isolate the role of **Layer 2B (`all-MiniLM-L6-v2` semantic tactic embeddings)** running live in the browser. Zero false positives occurred across all 96 benign Holdout samples (including 80 Hard Negatives), with mean Holdout scores of `91.16` (malicious) vs. `0.00` (benign) and mean bootstrap uncertainty half-width `±7.02`.*
+The CPU benchmark uses Layer 1 + Layer 2A ONNX + Layer 3 with MiniLM disabled. Image-tagged rows use supplied QR and OCR strings. The live parcel preset exercises image decoding. The hybrid missed 8 of 10 keyword-free paraphrases and recorded 0 false positives across 96 benign holdout rows. These results describe the synthetic holdout.
 
 ### Dataset Specification & Leak Prevention
 
