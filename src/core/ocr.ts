@@ -46,7 +46,9 @@ export function buildImageScanOutcome(
       qrPayload: null,
       ocr: { ...ocr, text: '' },
       hasContent: false,
-      notice: 'No QR code or readable text found in image.',
+      notice: ocr.errorMessage
+        ? 'Local OCR failed. No QR code was found in the image.'
+        : 'No QR code or readable text found in image.',
       qrMs,
       ocrMs,
     };
@@ -57,7 +59,9 @@ export function buildImageScanOutcome(
       qrPayload: cleanQr,
       ocr: { ...ocr, text: '' },
       hasContent: true,
-      notice: 'No readable text detected via OCR; analyzed QR payload only.',
+      notice: ocr.errorMessage
+        ? 'Local OCR failed. The QR payload is still available for analysis.'
+        : 'No readable text detected via OCR; analyzed QR payload only.',
       qrMs,
       ocrMs,
     };

@@ -58,6 +58,6 @@ describe('Zero-Trust Resource Timing network counter', () => {
     expect(formatBytes(420)).toBe('420 B');
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(2.5 * 1024 * 1024)).toBe('2.50 MB');
-    expect(formatLastScanNetwork(null)).toBe('Last scan network requests: 0 (0 B)');
+    expect(formatLastScanNetwork(null)).toBe('Scan network requests: waiting for a completed scan');
   });
 });

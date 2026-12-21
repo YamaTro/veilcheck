@@ -11,9 +11,9 @@ import { StressTestPanel } from './components/StressTestPanel';
 import { TacticsPanel } from './components/TacticsPanel';
 
 interface LastScanInput {
-  readonly kind: 'text' | 'image';
   readonly text: string;
   readonly imageBlob: Blob | null;
+  readonly presetId: string | null;
 }
 
 type ToolTabId = 'warning' | 'stress' | 'benchmark';
@@ -42,7 +42,7 @@ export function App() {
   const [lastNetworkDelta, setLastNetworkDelta] = useState<NetworkDelta | null>(null);
 
   const lastInputRef = useRef<LastScanInput | null>(null);
-  const prevL2BStateRef = useRef<string>('idle');
+  const scanInProgressRef = useRef(false);
   const toolsRef = useRef<HTMLElement | null>(null);
   const resultsTopRef = useRef<HTMLDivElement | null>(null);
 
@@ -60,18 +60,19 @@ export function App() {
     };
   }, []);
 
-  // Auto re-evaluate currently displayed scan once Layer 2B MiniLM finishes loading
+  // Retain a pending refresh if MiniLM becomes ready while the first scan is running.
   useEffect(() => {
-    const prev = prevL2BStateRef.current;
-    const curr = readiness.worker.l2bState;
-    prevL2BStateRef.current = curr;
-
-    if (prev !== 'ready' && curr === 'ready' && lastInputRef.current && !scanning) {
-      const pending = lastInputRef.current;
-      void runScan(pending.text, pending.imageBlob, activePresetId);
+    const pending = lastInputRef.current;
+    if (
+      readiness.worker.l2bState === 'ready' &&
+      !scanning &&
+      pending &&
+      scanOutput?.analysis?.l2bLoaded === false
+    ) {
+      void runScan(pending.text, pending.imageBlob, pending.presetId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readiness.worker.l2bState]);
+  }, [readiness.worker.l2bState, scanning, scanOutput]);
 
   useEffect(() => {
     return () => {
@@ -97,58 +98,58 @@ export function App() {
     text: string,
     imageBlob: Blob | null,
     presetId: string | null = null,
+    presetImage?: PresetSample,
   ) {
+    if (scanInProgressRef.current) return;
     const engine = engineRef.current!;
-    const trimmed = text.trim();
-    if (!imageBlob && trimmed.length === 0) {
-      setScanError('Enter a message or upload an image to analyze.');
-      return;
-    }
-
+    const refreshWhenReady = engine.getReadiness().worker.l2bState !== 'ready';
+    scanInProgressRef.current = true;
     setScanning(true);
     setScanError(null);
+    setScanOutput(null);
+    setLastNetworkDelta(null);
     setActivePresetId(presetId);
-    lastInputRef.current = {
-      kind: imageBlob ? 'image' : 'text',
-      text,
-      imageBlob,
-    };
+    lastInputRef.current = null;
 
     try {
+      if (presetImage?.imageAsset) {
+        imageBlob = await engine.getPresetImageBlob(presetImage.imageAsset);
+        attachImageBlob(imageBlob, `${presetImage.title} (${presetImage.imageAsset})`);
+      }
+      if (!imageBlob && text.trim().length === 0) {
+        throw new Error('Enter a message or upload an image to analyze.');
+      }
       const output = imageBlob
         ? await engine.analyzeImage(imageBlob, text)
         : await engine.analyzeText(text);
+      if (refreshWhenReady && output.analysis?.l2bLoaded === false) {
+        lastInputRef.current = { text, imageBlob, presetId };
+      }
       setScanOutput(output);
       setLastNetworkDelta(output.networkDelta);
     } catch (err) {
       setScanError(err instanceof Error ? err.message : 'Analysis failed.');
     } finally {
+      scanInProgressRef.current = false;
       setScanning(false);
     }
   }
 
   async function handlePresetClick(preset: PresetSample) {
-    setScanError(null);
+    if (scanInProgressRef.current) return;
+    clearImage();
     if (preset.kind === 'image' && preset.imageAsset) {
-      try {
-        setTextInput('');
-        const blob = await engineRef.current!.getPresetImageBlob(preset.imageAsset);
-        attachImageBlob(blob, `${preset.title} (${preset.imageAsset})`);
-        await runScan('', blob, preset.id);
-      } catch (err) {
-        setScanError(
-          err instanceof Error ? err.message : 'Failed to load preset image.',
-        );
-      }
+      setTextInput('');
+      await runScan('', null, preset.id, preset);
       return;
     }
 
-    clearImage();
     setTextInput(preset.text);
     await runScan(preset.text, null, preset.id);
   }
 
   function handleInspectStressVariant(obfuscatedText: string) {
+    if (scanInProgressRef.current) return;
     clearImage();
     setTextInput(obfuscatedText);
     void runScan(obfuscatedText, null, null);
@@ -162,7 +163,9 @@ export function App() {
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (file) {
+      lastInputRef.current = null;
       setActivePresetId(null);
       attachImageBlob(file, file.name);
     }
@@ -171,8 +174,10 @@ export function App() {
   function handleDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setIsDragging(false);
+    if (scanInProgressRef.current) return;
     const file = e.dataTransfer.files?.[0];
     if (file && file.type.startsWith('image/')) {
+      lastInputRef.current = null;
       setActivePresetId(null);
       attachImageBlob(file, file.name);
     }
@@ -209,7 +214,9 @@ export function App() {
         ? 'err'
         : 'warn';
 
-  const netZero = !lastNetworkDelta || lastNetworkDelta.requests === 0;
+  const networkPillClass = lastNetworkDelta
+    ? lastNetworkDelta.requests === 0 ? 'net-zero' : 'warn'
+    : '';
 
   return (
     <div className="vc-shell">
@@ -272,7 +279,7 @@ export function App() {
           )}
 
           <span
-            className={`vc-pill ${netZero ? 'net-zero' : 'warn'}`}
+            className={`vc-pill ${networkPillClass}`}
             data-testid="network-counter"
           >
             {formatLastScanNetwork(lastNetworkDelta)}
@@ -335,7 +342,9 @@ export function App() {
             className="vc-textarea"
             placeholder="Paste a suspicious SMS, recruitment DM, courier notice, or URL here..."
             value={textInput}
+            disabled={scanning}
             onChange={(e) => {
+              lastInputRef.current = null;
               setActivePresetId(null);
               setTextInput(e.target.value);
             }}
@@ -361,6 +370,7 @@ export function App() {
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={scanning}
                   onChange={handleFileChange}
                   aria-label="Upload screenshot or QR image"
                 />
@@ -377,7 +387,11 @@ export function App() {
                 <button
                   type="button"
                   className="vc-btn-ghost"
-                  onClick={clearImage}
+                  disabled={scanning}
+                  onClick={() => {
+                    lastInputRef.current = null;
+                    clearImage();
+                  }}
                 >
                   Remove Image
                 </button>
@@ -407,6 +421,7 @@ export function App() {
                 clearImage();
                 setScanOutput(null);
                 setScanError(null);
+                setLastNetworkDelta(null);
                 setActivePresetId(null);
                 lastInputRef.current = null;
               }}
@@ -428,9 +443,9 @@ export function App() {
             </div>
           )}
 
-          {scanError && <div className="vc-banner err">{scanError}</div>}
+          {scanError && <div className="vc-banner err" role="alert">{scanError}</div>}
           {scanOutput?.notice && (
-            <div className="vc-banner warn">{scanOutput.notice}</div>
+            <div className="vc-banner warn" role="status">{scanOutput.notice}</div>
           )}
 
           {scoring && (

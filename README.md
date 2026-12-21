@@ -153,7 +153,7 @@ All figures below come directly from [`data/metrics.json`](./data/metrics.json),
 
 ## 5. Screenshots
 
-All screenshots below were captured from the production build (`dist/`) using headless Chromium (`1280px` desktop, `2x` DPR), with screenshots 2–4 captured while Chromium's network was set to **Offline** (`Last scan network requests: 0 (0 B)`).
+The first three images show the app in Chromium. The forensic analysis screenshot shows the network counter after an offline scan. The benchmark still comes from the demo video and shows the results stored in `data/metrics.json`.
 
 ### Top Overview & 8 Synthetic Presets
 ![VeilCheck Home Overview](./docs/screenshots/01-home-overview.png)
@@ -164,8 +164,8 @@ All screenshots below were captured from the production build (`dist/`) using he
 ### Family Warning Card (Local Canvas 1080×740 PNG Export)
 ![VeilCheck Family Warning Card](./docs/screenshots/03-family-warning-card.png)
 
-### Holdout Benchmark & Acceptance Gates Panel
-![VeilCheck Benchmarks and Offline Proof](./docs/screenshots/04-benchmark-gates.png)
+### Holdout Benchmark Comparison
+![Holdout benchmark comparing F1, adversarial recall, and benign false positive rate](./docs/screenshots/04-benchmark-gates.png)
 
 ---
 

@@ -91,7 +91,7 @@ export function formatBytes(bytes: number): string {
 
 export function formatLastScanNetwork(delta: NetworkDelta | null): string {
   if (!delta) {
-    return 'Last scan network requests: 0 (0 B)';
+    return 'Scan network requests: waiting for a completed scan';
   }
   return `Last scan network requests: ${delta.requests} (${formatBytes(delta.bytes)})`;
 }

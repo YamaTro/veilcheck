@@ -144,7 +144,7 @@ describe('Layer 2B psychological tactics, ONNX/TS integration, and OCR fallbacks
     }
   });
 
-  it('returns clear English fallback notices for QR-only and empty image scans', () => {
+  it('distinguishes empty image results from OCR failures with or without a QR payload', () => {
     const qrOnly = buildImageScanOutcome(
       'http://198.51.100.42/verify',
       { text: '', confidence: 0, succeeded: false },
@@ -162,6 +162,14 @@ describe('Layer 2B psychological tactics, ONNX/TS integration, and OCR fallbacks
     );
     expect(empty.hasContent).toBe(false);
     expect(empty.notice).toBe('No QR code or readable text found in image.');
+
+    const failedOcr = { text: '', confidence: 0, succeeded: false, errorMessage: 'OCR worker failed' };
+    const failedImage = buildImageScanOutcome(null, failedOcr, 2.0, 5.0);
+    const failedWithQr = buildImageScanOutcome('https://example.invalid', failedOcr, 2.0, 5.0);
+    expect(failedImage.hasContent).toBe(false);
+    expect(failedImage.notice).toBe('Local OCR failed. No QR code was found in the image.');
+    expect(failedWithQr.hasContent).toBe(true);
+    expect(failedWithQr.notice).toBe('Local OCR failed. The QR payload is still available for analysis.');
 
     const both = buildImageScanOutcome(
       'http://198.51.100.42/verify',
