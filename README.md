@@ -16,7 +16,7 @@ VeilCheck inspects suspicious SMS messages, social media DMs (including bilingua
 
 ## 1. Architecture (4-Layer Zero-Trust Client-Side Pipeline)
 
-VeilCheck ships as a static frontend on GitHub Pages with **zero backend servers, zero API keys, and zero external inference calls**. All ML models, ONNX Runtime Web WASM binaries, and English OCR data (`~42.2 MB` total) are served same-origin from `public/` and executed single-threaded inside a Web Worker (no `SharedArrayBuffer` / COOP-COEP headers required). Start online and keep the page open after the assets preload. Once the structural model is ready, scans can run while MiniLM initializes.
+VeilCheck ships as a static frontend on GitHub Pages with **zero backend servers, zero API keys, and zero external inference calls**. All ML models, ONNX Runtime Web WASM binaries, and English OCR data (`42.2 MiB` / 44.3 MB total, measured over the tracked `public/` assets) are served same-origin from `public/` and executed single-threaded inside a Web Worker (no `SharedArrayBuffer` / COOP-COEP headers required). Start online and keep the page open after the assets preload. Once the structural model is ready, scans can run while MiniLM initializes.
 
 ```text
 Input: Suspicious Text (EN / JA)  OR  Screenshot / QR Notice Image (PNG / JPEG)
