@@ -7,6 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-94a3b8?style=flat-square)](./LICENSE)
 
 - **Live Demo (GitHub Pages):** [https://yamatro.github.io/veilcheck/](https://yamatro.github.io/veilcheck/)
+- **Demo Video (2:46):** [Watch the VeilCheck demo](https://youtu.be/wGMaFjTz59k)
 - **Repository:** [https://github.com/YamaTro/veilcheck](https://github.com/YamaTro/veilcheck)
 - **Hackathon Track:** ForgeHacks December 2026 — **AI + Cybersecurity**
 
@@ -87,7 +88,7 @@ Scans use the local structural model and display the evidence that contributed t
 Start online and wait for the local models and assets to load before switching Chrome DevTools to Offline.
 
 1. Open the live deployment at **[https://yamatro.github.io/veilcheck/](https://yamatro.github.io/veilcheck/)** (or a local `npm run preview` instance).
-2. Wait until the header status strip shows **`L1+L2A ONNX`**, **`MiniLM Ready`**, **`OCR Ready (eng)`**, and **`Offline Ready`** (all models, WASM runtimes, English OCR data, and Preset 3's QR image are loaded same-origin with zero external requests).
+2. Wait until the header status strip shows **`L1+L2A ONNX`** or **`L1+L2A Pure-TS`**, plus **`MiniLM Ready`**, **`OCR Ready (eng)`**, and **`Offline Ready`**. The required models, runtimes, English OCR data, and bundled preset images are loaded from the same origin.
 3. Open Browser DevTools (`F12`) → **Network** tab → change throttling from `No throttling` to **`Offline`** *(do not reload the page)*.
 4. Click **any preset**—for example **2. Yami-Baito DM**, **3. Quishing QR** (local `jsQR` + `Tesseract.js` OCR), or **4. Adversarial X-Ray**—or paste your own text / drop a local PNG.
 5. Check the result and both browser measurements.
@@ -95,14 +96,14 @@ Start online and wait for the local models and assets to load before switching C
    - DevTools **Network** records **`0`** new requests.
    - The header badge measured via `performance.getEntriesByType('resource')` reads **`Last scan network requests: 0 (0 B)`**.
 
-The video narrates scores recorded in an earlier Chromium build. A rerun of the current scoring pipeline uses ONNX, MiniLM WASM, and the bundled QR and OCR assets in a local Node harness. The columns show scores out of 100.
+The video narrates scores recorded in an earlier Chromium build. The local Node/WASM recheck used ONNX, MiniLM WASM, and the bundled QR and OCR assets. The columns show scores out of 100.
 
-| Video example | Preset | Recorded Chromium score | Current local WASM score | Recorded browser requests |
+| Video example | Preset | Recorded Chromium score | Local Node/WASM recheck | Recorded browser requests |
 |---|---|---:|---:|---:|
 | Yami-Baito DM (JA + EN) | 2 | 100.0 ±1.5 | 100.0 ±1.5 | 0 (0 B) |
 | Quishing QR (image, QR + OCR) | 3 | 100.0 | 100.0 | 0 (0 B) |
 | Adversarial X-Ray (homoglyph + ZWSP) | 4 | 99.9 | 100.0 | 0 (0 B) |
-| Legit Notice (benign, amazon.com) | 5 | 0.1 | 0.0 | 0 (0 B) |
+| Legit Notice (Benign), amazon.com | 5 | 0.1 | 0.0 | 0 (0 B) |
 
 The risk levels agree between these runs. The local harness checks scoring and image extraction. The request figures come from the recorded Chromium run after preload.
 
@@ -161,7 +162,7 @@ The CPU benchmark uses Layer 1 + Layer 2A ONNX + Layer 3 with MiniLM disabled. I
 
 The first three images show the app in Chromium. The forensic analysis screenshot shows the network counter after an offline scan. The benchmark still comes from the demo video and shows the results stored in `data/metrics.json`.
 
-Gallery image dimensions are `01` 2560×1720, `02` 2800×2040, `03` 2560×1704, and `04` 1920×840. The separate `00` submission thumbnail is a 1200×800 graphic that rounds F1 to `0.957` and the lift to `+0.282`.
+Gallery image dimensions are `01` 2560×1720, `02` 2800×2040, `03` 2560×1704, and `04` 1920×840. The separate `00` submission thumbnail is a 1200×800 graphic that rounds F1 to `0.957` and the lift to `+0.282`. Its `0/80` line counts hard negatives within the full set of 96 benign holdout cases, which had 0 false positives.
 
 ### Top Overview & 8 Synthetic Presets
 The readiness indicators show `L1+L2A ONNX`, `MiniLM Ready`, `OCR Ready (eng)`, and `Offline Ready`, with `Last scan network requests: 0 (0 B)`.
@@ -198,9 +199,11 @@ npm run dev          # Local dev server
 
 ### Run Tests, Typecheck, and Production Build
 
+Verified test result is **81/81 tests passed across 12 files**.
+
 ```bash
 npm run typecheck    # tsc --noEmit
-npm test             # Vitest suite (81 unit & integration tests across 12 files)
+npm test             # Vitest unit and integration suite
 npm run build        # Typecheck + production Vite bundle to dist/
 npm run preview      # Serve production dist/ locally at http://localhost:4173/veilcheck/
 ```
@@ -232,7 +235,7 @@ npm run eval         # runs: python3 training/evaluate.py
   - `tesseract.js` v7 — same-origin English LSTM OCR (`eng.traineddata.gz`)
   - `jsqr` — pure JavaScript QR code decoding
 - **Offline CPU Training & Evaluation Pipeline:** Python 3, `scikit-learn` (`StandardScaler`, `LogisticRegression`, `StratifiedGroupKFold`), `skl2onnx` (opset 15), `onnxruntime`
-- **Testing & Deployment:** Vitest (81 automated tests across 12 files), GitHub Actions, GitHub Pages
+- **Testing & Deployment:** Vitest, GitHub Actions, GitHub Pages
 
 ---
 
