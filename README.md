@@ -87,12 +87,12 @@ Scans use the local structural model and display the evidence that contributed t
 
 Start online and wait for the local models and assets to load before switching Chrome DevTools to Offline.
 
-1. Open the live deployment at **[https://yamatro.github.io/veilcheck/](https://yamatro.github.io/veilcheck/)** (or a local `npm run preview` instance).
+1. Open the live deployment at **[https://yamatro.github.io/veilcheck/](https://yamatro.github.io/veilcheck/)** or start a local production preview using [the build and preview commands](#run-tests-typecheck-and-production-build).
 2. Wait until the header status strip shows **`L1+L2A ONNX`** or **`L1+L2A Pure-TS`**, plus **`MiniLM Ready`**, **`OCR Ready (eng)`**, and **`Offline Ready`**. The required models, runtimes, English OCR data, and bundled preset images are loaded from the same origin.
 3. Open Browser DevTools (`F12`) → **Network** tab → change throttling from `No throttling` to **`Offline`** *(do not reload the page)*.
-4. Click **any preset**—for example **2. Yami-Baito DM**, **3. Quishing QR** (local `jsQR` + `Tesseract.js` OCR), or **4. Adversarial X-Ray**—or paste your own text / drop a local PNG.
+4. Clear the Network log, then click a preset such as **2. Yami-Baito DM**, **3. Quishing QR** (local `jsQR` + `Tesseract.js` OCR), or **4. Adversarial X-Ray**. For your own input, paste text or add a local image, then click **Analyze Message** or **Analyze Image & Text**.
 5. Check the result and both browser measurements.
-   - Full analysis completes (risk gauge, 4-stage attack chain, 5-axis MiniLM radar, Forensic X-Ray, and local Canvas Family Warning Card).
+   - The analysis shows the risk gauge, 4-stage attack chain, 5-axis MiniLM radar, and Forensic X-Ray. Click **Open Family Warning Card** to view the locally generated card.
    - DevTools **Network** records **`0`** new requests.
    - The header badge measured via `performance.getEntriesByType('resource')` reads **`Last scan network requests: 0 (0 B)`**.
 
@@ -132,7 +132,7 @@ All figures below come directly from [`data/metrics.json`](./data/metrics.json),
 | Hybrid F1 lift over Keyword Baseline | `>= +0.15` | **`+0.2817`** (`0.9565 - 0.6748`) | **PASS** |
 | Zero-Shot Adversarial Recall (`N = 60`) | `>= 0.80` | **`0.8667`** (`52 / 60`) | **PASS** |
 | Benign False Positive Rate (`N = 96`) | `<= 0.05` | **`0.0000`** (`0 / 96`) | **PASS** |
-| ONNX vs. Pure-TS fallback score parity | `< 0.2 pts` | **`0.1000 pts`** max diff | **PASS** |
+| ONNX vs. fallback formula, evaluated in Python on rounded holdout scores | `<= 0.2 pts` | **`0.1000 pts`** max diff | **PASS** |
 
 ### Adversarial Recall by Type (Holdout, `N = 60`)
 
@@ -169,7 +169,7 @@ The readiness indicators show `L1+L2A ONNX`, `MiniLM Ready`, `OCR Ready (eng)`, 
 ![VeilCheck Home Overview](./docs/screenshots/01-home-overview.png)
 
 ### Live Forensic Analysis — Preset 2 (Bilingual *Yami-Baito* DM, Offline)
-Risk gauge at 100.0 with the ±1.5 bootstrap band, the 4-stage attack chain (4/4 active), the L1/L2A/L2B/chain score breakdown, and `Last scan network requests: 0 (0 B)`.
+Risk gauge at 100.0 with ±1.5 points of displayed uncertainty, the 4-stage attack chain (4/4 active), the prior, L2A, L2B, and chain score contributions, and `Last scan network requests: 0 (0 B)`.
 ![VeilCheck Forensic Analysis](./docs/screenshots/02-forensic-analysis.png)
 
 ### Family Warning Card Panel (Exports a Local 1080×740 PNG)
@@ -185,8 +185,8 @@ The video still shows Hybrid F1 of 0.9565, adversarial recall of 86.7%, and beni
 ## 6. Usage & Reproducing Locally
 
 ### Prerequisites
-- **Node.js** `>= 20` (tested on Node `24.22.1`) and `npm`
-- *(Optional, for retraining & reproducing `data/metrics.json`)* **Python 3.12+** with `numpy`, `scikit-learn`, `skl2onnx`, `onnxruntime`
+- **Node.js** and **npm**. Use the tested Node.js `24.22.1` and npm `10.9.4` to reproduce the steps below.
+- **Python 3.12** for retraining and evaluating the holdout. See the [training setup](#reproduce-the-dataset-model-training-and-holdout-benchmark) for the verified dependency versions.
 
 ### Run the Web App Locally
 
@@ -194,7 +194,7 @@ The video still shows Hybrid F1 of 0.9565, adversarial recall of 86.7%, and beni
 git clone https://github.com/YamaTro/veilcheck.git
 cd veilcheck
 npm ci
-npm run dev          # Local dev server
+npm run dev          # Open the URL printed by Vite, usually http://localhost:5173/veilcheck/
 ```
 
 ### Run Tests, Typecheck, and Production Build
@@ -205,19 +205,26 @@ Verified test result is **81/81 tests passed across 12 files**.
 npm run typecheck    # tsc --noEmit
 npm test             # Vitest unit and integration suite
 npm run build        # Typecheck + production Vite bundle to dist/
-npm run preview      # Serve production dist/ locally at http://localhost:4173/veilcheck/
+npm run preview      # Open the URL printed by Vite, usually http://localhost:4173/veilcheck/
 ```
 
 ### Reproduce the Dataset, Model Training, and Holdout Benchmark
 
+Run these commands from the repository root after installing the Node dependencies. The pipeline overwrites the generated data in `data/` and Layer 2A model files in `public/models/`. Use a separate checkout if you need to keep the bundled artifacts intact.
+
 ```bash
+# Set up Python dependencies (Bash on Linux or macOS)
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install numpy==2.5.5 scikit-learn==1.10.0 skl2onnx==1.21.0 onnx==1.24.0 onnxruntime==1.32.0
+
 # 1. Regenerate deterministic 480-sample synthetic dataset (seed 20261221)
 npm run generate-dataset
 
 # 2. Extract single-source 34-dim structural feature matrix via src/core/features.ts
 npm run extract-features -- --input data/dataset.jsonl --output data/features.jsonl
 
-# 3. Train calibrated Layer 2A ONNX + 20-model bootstrap ensemble (CPU, ~11s)
+# 3. Train calibrated Layer 2A ONNX + 20-model bootstrap ensemble on CPU
 python3 training/train.py
 
 # 4. Run fail-closed leak assertions & Holdout evaluation -> data/metrics.json
@@ -228,7 +235,7 @@ npm run eval         # runs: python3 training/evaluate.py
 
 ## 7. Tech Stack
 
-- **Frontend & Visualization:** React 19, TypeScript 5.7, Vite 6, plain CSS (zero external web fonts/CDNs), inline SVG (Risk Gauge, 4-stage Attack Chain, 5-axis Tactics Radar), HTML5 Canvas 2D (1080×740 Family Warning Card PNG export)
+- **Frontend & Visualization:** React 19, TypeScript 5, Vite 6, plain CSS (zero external web fonts/CDNs), inline SVG (Risk Gauge, 4-stage Attack Chain, 5-axis Tactics Radar), HTML5 Canvas 2D (1080×740 Family Warning Card PNG export)
 - **Browser-Native ML & Multimodal Engines:**
   - `onnxruntime-web` (single-threaded same-origin WASM) — executes Layer 2A `l2a_model.onnx`
   - `@huggingface/transformers` v4 — executes same-origin quantized `Xenova/all-MiniLM-L6-v2` (q8 ONNX) inside a dedicated Web Worker
